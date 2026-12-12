@@ -35747,6 +35747,10 @@ static __exception int add_closure_variables(JSContext *ctx, JSFunctionDef *s,
         return -1;
     /* Add lexical variables in scope at the point of evaluation */
     for (i = scope_idx; i >= 0;) {
+        if (i >= b->var_count) {
+            JS_ThrowInternalError(ctx, "invalid scope index in eval closure");
+            return -1;
+        }
         vd = &b->vardefs[b->arg_count + i];
         if (vd->scope_level > 0) {
             JSClosureVar *cv = &s->closure_var[s->closure_var_count++];
