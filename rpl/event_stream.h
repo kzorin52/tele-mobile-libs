@@ -126,6 +126,15 @@ inline void event_stream<Value, Error>::fire_forward(
 	const auto begin = base::index_based_begin(consumers);
 	const auto end = base::index_based_end(consumers);
 
+	if (copy->depth > 1) {
+		// The outer fire is moving consumers around, only deliver here.
+		std::for_each(begin, end, [&](const auto &consumer) {
+			consumer.put_next_copy(value);
+		});
+		--copy->depth;
+		return;
+	}
+
 	// Copy value for every consumer except the last.
 	const auto prev = end - 1;
 	auto staleFrom = std::remove_if(begin, prev, [&](const auto &consumer) {
@@ -152,9 +161,7 @@ inline void event_stream<Value, Error>::fire_forward(
 		}
 
 		// Erase stale consumers.
-		if (copy->depth == 1) {
-			consumers.erase(staleFrom.base(), consumers.end());
-		}
+		consumers.erase(staleFrom.base(), consumers.end());
 	}
 	--copy->depth;
 }
