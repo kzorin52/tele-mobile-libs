@@ -339,6 +339,8 @@ public:
 
 	[[nodiscard]] const style::SettingsButton &st() const;
 	[[nodiscard]] int fullTextWidth() const;
+	[[nodiscard]] rpl::producer<int> fullTextWidthValue() const;
+	void setTextOverride(std::optional<QString> text);
 
 	void finishAnimating();
 
@@ -358,6 +360,7 @@ protected:
 
 private:
 	void setText(TextWithEntities &&text);
+	void applyText();
 	[[nodiscard]] QRect toggleRect() const;
 	[[nodiscard]] int textAvailableWidth(int outerw) const;
 
@@ -365,6 +368,8 @@ private:
 	style::margins _padding;
 	Ui::Text::String _text;
 	TextWithEntities _textSource;
+	std::optional<QString> _textOverride;
+	rpl::variable<int> _fullTextWidth;
 	int _allowTextLines = 1;
 	std::unique_ptr<Ui::ToggleView> _toggle;
 	std::optional<QColor> _textColorOverride;

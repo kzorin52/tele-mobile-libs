@@ -22,6 +22,7 @@ struct TextParseOptions;
 class ClickHandler;
 struct ClickContext;
 struct EntityLinkData;
+struct TextWithEntities;
 
 namespace Ui {
 namespace Emoji {
@@ -63,6 +64,11 @@ public:
 		const QVariant &context);
 	[[nodiscard]] virtual bool copyPreOnClick(const QVariant &context);
 	[[nodiscard]] virtual QString convertTagToMimeTag(const QString &tagId);
+	[[nodiscard]] virtual bool skipLinkOnCopy(
+		const TextWithEntities &text,
+		int offset,
+		int length);
+	[[nodiscard]] virtual bool cycleCodeFormatting();
 	[[nodiscard]] virtual const Emoji::One *defaultEmojiVariant(
 		const Emoji::One *emoji);
 	// [[nodiscard]] virtual bool allowClickHandlerActivation(

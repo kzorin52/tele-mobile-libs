@@ -21,6 +21,8 @@ namespace style {
 
 [[nodiscard]] const QString &SystemFontTag();
 void SetCustomFont(const QString &font);
+void SetCustomFontFix(bool enabled);
+void SetOpenSansFolder(const QString &folder);
 
 enum class FontFlag : uchar {
 	Bold       = 0x01,

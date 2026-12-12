@@ -184,6 +184,19 @@ void Menu::removeAction(int position) {
 	resizeFromInner(width(), recountHeight());
 }
 
+base::unique_qptr<ItemBase> Menu::takeAction(int position) {
+	Expects(position >= 0 && position < _items.size());
+
+	auto widget = base::take(_items[position]);
+	_items.erase(begin(_items) + position);
+	for (auto i = position; i < _items.size(); ++i) {
+		_items[i]->setIndex(i);
+	}
+	widget->hide();
+	resizeFromInner(width(), recountHeight());
+	return widget;
+}
+
 not_null<ItemBase*> Menu::addSeparator(const style::MenuSeparator *st) {
 	const auto &style = st ? *st : _st.separator;
 	return addAction(base::make_unique_q<Separator>(this, _st, style));

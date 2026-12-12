@@ -8,6 +8,7 @@
 
 #include "ui/widgets/scroll_area.h" // For helpers, like ScrollToRequest.
 #include "ui/effects/animations.h"
+#include "ui/widgets/smooth_wheel.h"
 #include "ui/rp_widget.h"
 #include "base/object_ptr.h"
 #include "base/timer.h"
@@ -373,6 +374,7 @@ private:
 	bool _touchOwnerGesture : 1 = false;
 
 	Fn<bool(not_null<QWheelEvent*>)> _customWheelProcess;
+	SmoothWheel _smoothWheel;
 	Fn<bool(not_null<QTouchEvent*>)> _customTouchProcess;
 	Fn<bool(QPoint, Qt::ScrollPhase)> _crossAxisWheelProcess;
 	ScrollDirectionLock _wheelDirectionLock;

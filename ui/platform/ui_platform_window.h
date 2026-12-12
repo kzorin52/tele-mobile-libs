@@ -157,6 +157,10 @@ private:
 
 [[nodiscard]] bool NativeWindowFrameSupported();
 
+#ifdef Q_OS_WIN
+void SetWindowsRoundedCorners(bool enabled);
+#endif // Q_OS_WIN
+
 enum class FullScreenEvent {
 	WillEnter,
 	DidEnter,

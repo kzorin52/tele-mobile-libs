@@ -170,6 +170,11 @@ public:
 
 	static void SetScheduleWithInvokeQueued(bool value);
 
+	// A high rate animation ticks at the given refresh rate (when it is
+	// faster than the usual tick), the others keep the usual tick.
+	static void SetHighRate(not_null<const Basic*> animation, float64 rate);
+	static void ClearHighRate(not_null<const Basic*> animation);
+
 private:
 	class ActiveBasicPointer {
 	public:

@@ -280,6 +280,8 @@ PRIVATE
     ui/widgets/scroll_math.h
     ui/widgets/side_bar_button.cpp
     ui/widgets/side_bar_button.h
+    ui/widgets/smooth_wheel.cpp
+    ui/widgets/smooth_wheel.h
     ui/widgets/shadow.cpp
     ui/widgets/shadow.h
     ui/widgets/time_input.cpp

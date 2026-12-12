@@ -37,12 +37,71 @@ namespace Ui {
 namespace Platform {
 namespace {
 
+constexpr auto kCornerReferenceSide = 1000;
+
 base::flat_map<HWND, not_null<WindowShadow*>> ShadowByHandle;
+
+[[nodiscard]] const std::vector<int> &RoundedCornerInsets(int radius) {
+	static auto cache = base::flat_map<int, std::vector<int>>();
+	static const auto empty = std::vector<int>();
+	if (const auto i = cache.find(radius); i != end(cache)) {
+		return i->second;
+	}
+	const auto side = kCornerReferenceSide + 1;
+	const auto reference = (radius > 0 && radius * 2 < kCornerReferenceSide)
+		? CreateRoundRectRgn(0, 0, side, side, radius * 2, radius * 2)
+		: nullptr;
+	if (!reference) {
+		return empty;
+	}
+	auto insets = std::vector<int>(radius);
+	for (auto y = 0; y != radius; ++y) {
+		auto x = 0;
+		while (x < radius && !PtInRegion(reference, x, y)) {
+			++x;
+		}
+		insets[y] = x;
+	}
+	DeleteObject(reference);
+	return cache.emplace(radius, std::move(insets)).first->second;
+}
 
 } // namespace
 
-WindowShadow::WindowShadow(not_null<RpWidget*> window, QColor color)
-: _window(window) {
+HRGN CreateRoundedWindowRegion(int width, int height, int radius) {
+	const auto &insets = RoundedCornerInsets(radius);
+	const auto rows = int(insets.size());
+	if (!rows || width <= 2 * rows || height <= 2 * rows) {
+		return nullptr;
+	}
+	auto rects = std::vector<RECT>();
+	rects.reserve(2 * rows + 1);
+	for (auto y = 0; y != rows; ++y) {
+		rects.push_back({ insets[y], y, width - insets[y], y + 1 });
+	}
+	rects.push_back({ 0, rows, width, height - rows });
+	for (auto y = rows; y != 0; --y) {
+		const auto inset = insets[y - 1];
+		rects.push_back({ inset, height - y, width - inset, height - y + 1 });
+	}
+	const auto bytes = rects.size() * sizeof(RECT);
+	auto buffer = std::vector<char>(sizeof(RGNDATAHEADER) + bytes);
+	const auto data = reinterpret_cast<RGNDATA*>(buffer.data());
+	data->rdh.dwSize = sizeof(RGNDATAHEADER);
+	data->rdh.iType = RDH_RECTANGLES;
+	data->rdh.nCount = DWORD(rects.size());
+	data->rdh.nRgnSize = DWORD(bytes);
+	data->rdh.rcBound = { 0, 0, width, height };
+	memcpy(data->Buffer, rects.data(), bytes);
+	return ExtCreateRegion(nullptr, DWORD(buffer.size()), data);
+}
+
+WindowShadow::WindowShadow(
+	not_null<RpWidget*> window,
+	QColor color,
+	int radius)
+: _window(window)
+, _radius(radius) {
 	setColor(color);
 
 	window->winIdValue(
@@ -50,7 +109,7 @@ WindowShadow::WindowShadow(not_null<RpWidget*> window, QColor color)
 		destroy();
 		_handle = reinterpret_cast<HWND>(id);
 		create();
-	}, window->lifetime());
+	}, _lifetime);
 }
 
 WindowShadow::~WindowShadow() {
@@ -67,6 +126,9 @@ void WindowShadow::setColor(QColor value) {
 }
 
 void WindowShadow::updateColor() {
+	if (_radius) {
+		initRounding();
+	}
 	auto brush = getBrush(_alphas[0]);
 	for (auto i = 0; i != 4; ++i) {
 		auto graphics = Gdiplus::Graphics(_contexts[i]);
@@ -142,6 +204,8 @@ void WindowShadow::create() {
 	};
 
 	_metaSize = _fullsize + 2 * _shift;
+	_alphas.clear();
+	_colors.clear();
 	_alphas.reserve(_metaSize);
 	_colors.reserve(_metaSize * _metaSize);
 	for (auto j = 0; j != _metaSize; ++j) {
@@ -230,7 +294,7 @@ void WindowShadow::create() {
 			return;
 		}
 
-		const auto width = (i % 2) ? _size : _widthMax;
+		const auto width = (i % 2) ? (_size + _radius) : _widthMax;
 		const auto height = (i % 2) ? _heightMax : _size;
 		_bitmaps[i] = CreateCompatibleBitmap(_screenContext, width, height);
 		if (!_bitmaps[i]) {
@@ -391,17 +455,19 @@ void WindowShadow::update(Changes changes, WINDOWPOS *pos) {
 	}
 
 	if (w != _w) {
-		int from = (_w > 2 * (_fullsize + _shift)) ? (_w - _size - _fullsize - _shift) : (_fullsize - (_size - _shift));
-		int to = w - _size - _fullsize - _shift;
+		const auto corner = _tileSize ? (_tileSize - _size) : (_fullsize - (_size - _shift));
+		int from = (_w > 2 * (_fullsize + _shift)) ? (_w - 2 * _size - corner) : corner;
+		int to = w - 2 * _size - corner;
 		if (w > _widthMax) {
-			from = _fullsize - (_size - _shift);
+			from = corner;
 			do {
 				_widthMax *= 2;
 			} while (w > _widthMax);
 			for (int i = 0; i < 4; i += 2) {
-				DeleteObject(_bitmaps[i]);
+				const auto old = _bitmaps[i];
 				_bitmaps[i] = CreateCompatibleBitmap(_screenContext, _widthMax, _size);
 				SelectObject(_contexts[i], _bitmaps[i]);
+				DeleteObject(old);
 			}
 			initCorners(Direction::Horizontal);
 		}
@@ -427,6 +493,9 @@ void WindowShadow::update(Changes changes, WINDOWPOS *pos) {
 			graphics2.FillRectangle(&brush, w - _size - _fullsize - _shift, 0, _fullsize - (_size - _shift), _size);
 		}
 		horCorners(w, &graphics0, &graphics2);
+		if (_tileSize) {
+			paintRoundedHorizontal(w, &graphics0, &graphics2);
+		}
 		POINT p0 = { x + _size, y }, p2 = { x + _size, y + h - _size }, f = { 0, 0 };
 		SIZE s = { w - 2 * _size, _size };
 		updateWindow(0, &p0, &s);
@@ -441,23 +510,29 @@ void WindowShadow::update(Changes changes, WINDOWPOS *pos) {
 	}
 
 	if (h != _h) {
-		int from = (_h > 2 * _fullsize + 2 * _shift) ? (_h - _fullsize) : (_fullsize + 2 * _shift);
-		int to = h - _fullsize;
+		const auto top = _tileSize ? _tileSize : (_fullsize + 2 * _shift);
+		const auto bottom = _tileSize ? _tileSize : _fullsize;
+		int from = (_h > 2 * _fullsize + 2 * _shift) ? (_h - bottom) : top;
+		int to = h - bottom;
 		if (h > _heightMax) {
-			from = (_fullsize + 2 * _shift);
+			from = top;
 			do {
 				_heightMax *= 2;
 			} while (h > _heightMax);
 			for (int i = 1; i < 4; i += 2) {
-				DeleteObject(_bitmaps[i]);
-				_bitmaps[i] = CreateCompatibleBitmap(_contexts[i], _size, _heightMax);
+				const auto old = _bitmaps[i];
+				_bitmaps[i] = CreateCompatibleBitmap(_contexts[i], _size + _radius, _heightMax);
 				SelectObject(_contexts[i], _bitmaps[i]);
+				DeleteObject(old);
 			}
 			initCorners(Direction::Vertical);
 		}
 		Gdiplus::Graphics graphics1(_contexts[1]), graphics3(_contexts[3]);
 		graphics1.SetCompositingMode(Gdiplus::CompositingModeSourceCopy);
 		graphics3.SetCompositingMode(Gdiplus::CompositingModeSourceCopy);
+		if (_radius) {
+			graphics1.TranslateTransform(Gdiplus::REAL(_radius), 0);
+		}
 
 		auto brush = getBrush(_alphas[0]);
 		if (to > from) {
@@ -474,17 +549,20 @@ void WindowShadow::update(Changes changes, WINDOWPOS *pos) {
 			graphics3.FillRectangle(&brush, 0, h - _fullsize, _size, _fullsize);
 		}
 		verCorners(h, &graphics1, &graphics3);
+		if (_tileSize) {
+			paintRoundedVertical(h, from, to, &graphics1, &graphics3);
+		}
 
-		POINT p1 = { x + w - _size, y }, p3 = { x, y }, f = { 0, 0 };
-		SIZE s = { _size, h };
+		POINT p1 = { x + w - _size - sideOverlap(), y }, p3 = { x, y }, f = { 0, 0 };
+		SIZE s = { _size + sideOverlap(), h };
 		updateWindow(1, &p1, &s);
 		updateWindow(3, &p3, &s);
 	} else if (x != _x || y != _y) {
-		POINT p1 = { x + w - _size, y }, p3 = { x, y };
+		POINT p1 = { x + w - _size - sideOverlap(), y }, p3 = { x, y };
 		updateWindow(1, &p1);
 		updateWindow(3, &p3);
 	} else if (w != _w) {
-		POINT p1 = { x + w - _size, y };
+		POINT p1 = { x + w - _size - sideOverlap(), y };
 		updateWindow(1, &p1);
 	}
 	_x = x;
@@ -517,13 +595,14 @@ void WindowShadow::initBlend() {
 void WindowShadow::updateWindow(int i, POINT *p, SIZE *s) {
 	static POINT f = { 0, 0 };
 	if (s) {
+		auto from = (i == 1) ? POINT{ _radius - sideOverlap(), 0 } : f;
 		UpdateLayeredWindow(
 			_handles[i],
 			(s ? _screenContext : nullptr),
 			p,
 			s,
 			(s ? _contexts[i] : nullptr),
-			(s ? (&f) : nullptr),
+			(s ? (&from) : nullptr),
 			_noKeyColor,
 			&_blend,
 			ULW_ALPHA);
@@ -541,6 +620,211 @@ void WindowShadow::updateWindow(int i, POINT *p, SIZE *s) {
 
 void WindowShadow::setResizeEnabled(bool enabled) {
 	_resizeEnabled = enabled;
+}
+
+int WindowShadow::radius() const {
+	return _radius;
+}
+
+void WindowShadow::setRadius(int radius) {
+	if (_radius == radius) {
+		return;
+	}
+	_radius = radius;
+	if (!working()) {
+		return;
+	}
+	for (auto i = 1; i < 4; i += 2) {
+		const auto bitmap = CreateCompatibleBitmap(
+			_screenContext,
+			_size + _radius,
+			_heightMax);
+		if (!bitmap) {
+			continue;
+		}
+		SelectObject(_contexts[i], bitmap);
+		DeleteObject(_bitmaps[i]);
+		_bitmaps[i] = bitmap;
+	}
+	if (!_radius) {
+		_tileSize = 0;
+		_tiles = {};
+		_tilePixels = {};
+	}
+	updateColor();
+}
+
+void WindowShadow::setRounded(bool rounded) {
+	if (_rounded == rounded) {
+		return;
+	}
+	_rounded = rounded;
+	if (!_tileSize) {
+		return;
+	}
+	fillNotches();
+	if (working()) {
+		_h = 0;
+		if (!_hidden) {
+			update(Change::Moved | Change::Resized);
+		}
+	}
+}
+
+int WindowShadow::sideOverlap() const {
+	return _rounded ? _radius : 0;
+}
+
+void WindowShadow::initRounding() {
+	const auto zone = _fullsize - _size + 2 * _shift + _radius;
+	_tileSize = _size + zone;
+	for (auto i = 0; i != 4; ++i) {
+		const auto right = (i & 1) != 0;
+		const auto bottom = (i & 2) != 0;
+		auto &pixels = _tilePixels[i];
+		_tiles[i] = nullptr;
+		pixels.assign(_tileSize * _tileSize, Gdiplus::ARGB());
+		for (auto y = 0; y != _tileSize; ++y) {
+			const auto b = bottom ? (y - zone) : (_size - 1 - y);
+			for (auto x = 0; x != _tileSize; ++x) {
+				const auto a = right ? (x - zone) : (_size - 1 - x);
+				if (a >= 0 || b >= 0) {
+					pixels[y * _tileSize + x] = roundedPixel(a, b, bottom);
+				}
+			}
+		}
+		_tiles[i] = std::make_unique<Gdiplus::Bitmap>(
+			_tileSize,
+			_tileSize,
+			_tileSize * int(sizeof(Gdiplus::ARGB)),
+			PixelFormat32bppARGB,
+			reinterpret_cast<BYTE*>(pixels.data()));
+	}
+	fillNotches();
+}
+
+void WindowShadow::fillNotches() {
+	const auto zone = _tileSize - _size;
+	const auto &insets = RoundedCornerInsets(_radius);
+	const auto rows = std::min(int(insets.size()), _radius);
+	for (auto i = 0; i != 4; ++i) {
+		const auto right = (i & 1) != 0;
+		const auto bottom = (i & 2) != 0;
+		auto &pixels = _tilePixels[i];
+		for (auto b = -_radius; b != 0; ++b) {
+			const auto y = bottom ? (b + zone) : (_size - 1 - b);
+			const auto row = -1 - b;
+			const auto inset = (_rounded && row < rows) ? insets[row] : 0;
+			for (auto a = -_radius; a != 0; ++a) {
+				const auto x = right ? (a + zone) : (_size - 1 - a);
+				pixels[y * _tileSize + x] = (-1 - a < inset)
+					? roundedPixel(a, b, bottom)
+					: Gdiplus::ARGB();
+			}
+		}
+	}
+}
+
+void WindowShadow::paintRoundedHorizontal(
+		int w,
+		Gdiplus::Graphics *pgraphics0,
+		Gdiplus::Graphics *pgraphics2) {
+	const auto zone = _tileSize - _size;
+	const auto right = w - 2 * _size - zone;
+	drawTile(pgraphics0, 0, 0, 0, QRect(_size, 0, zone, _size));
+	drawTile(pgraphics0, 1, right, 0, QRect(0, 0, zone, _size));
+	drawTile(pgraphics2, 2, 0, 0, QRect(_size, zone, zone, _size));
+	drawTile(pgraphics2, 3, right, 0, QRect(0, zone, zone, _size));
+}
+
+void WindowShadow::paintRoundedVertical(
+		int h,
+		int from,
+		int to,
+		Gdiplus::Graphics *pgraphics1,
+		Gdiplus::Graphics *pgraphics3) {
+	const auto zone = _tileSize - _size;
+	auto clear = Gdiplus::SolidBrush(Gdiplus::Color(0, 0, 0, 0));
+	const auto clearStrip = [&](int top, int height) {
+		pgraphics1->FillRectangle(&clear, -_radius, top, _radius, height);
+		pgraphics3->FillRectangle(&clear, _size, top, _radius, height);
+	};
+	clearStrip(0, _size);
+	clearStrip(h - _size, _size);
+	if (to > from) {
+		clearStrip(from, to - from);
+	}
+	const auto lower = h - _tileSize;
+	const auto strip = zone - _radius;
+	drawTile(pgraphics3, 0, 0, 0, QRect(0, 0, _size, _tileSize));
+	drawTile(pgraphics3, 0, _size, _size, QRect(_size, _size, _radius, zone));
+	drawTile(pgraphics3, 2, 0, lower, QRect(0, 0, _size, _tileSize));
+	drawTile(pgraphics3, 2, _size, lower, QRect(_size, 0, _radius, zone));
+	drawTile(pgraphics1, 1, 0, 0, QRect(zone, 0, _size, _tileSize));
+	drawTile(pgraphics1, 1, -_radius, _size, QRect(strip, _size, _radius, zone));
+	drawTile(pgraphics1, 3, 0, lower, QRect(zone, 0, _size, _tileSize));
+	drawTile(pgraphics1, 3, -_radius, lower, QRect(strip, 0, _radius, zone));
+}
+
+void WindowShadow::drawTile(
+		Gdiplus::Graphics *graphics,
+		int corner,
+		int left,
+		int top,
+		QRect from) {
+	graphics->SetInterpolationMode(Gdiplus::InterpolationModeNearestNeighbor);
+	graphics->SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
+	graphics->DrawImage(
+		_tiles[corner].get(),
+		Gdiplus::Rect(left, top, from.width(), from.height()),
+		from.x(),
+		from.y(),
+		from.width(),
+		from.height(),
+		Gdiplus::UnitPixel);
+}
+
+int WindowShadow::squareAlpha(int a, int b, bool bottom) const {
+	if (a < 0 && b < 0) {
+		if (a >= b) {
+			a = 0;
+		} else {
+			b = 0;
+		}
+	}
+	const auto x = std::max(_size + _shift - 1 - a, 0);
+	const auto y = std::max(_size - 1 - b + (bottom ? 2 * _shift : 0), 0);
+	if (x < _metaSize && y < _metaSize) {
+		return _colors[y * _metaSize + x];
+	}
+	const auto profile = std::min(x, y);
+	return (profile < int(_alphas.size())) ? _alphas[profile] : 1;
+}
+
+Gdiplus::ARGB WindowShadow::roundedPixel(int a, int b, bool bottom) const {
+	const auto radius = float64(_radius);
+	const auto px = a + 0.5;
+	const auto py = b + 0.5;
+	const auto nx = std::min(px, -radius);
+	const auto ny = std::min(py, -radius);
+	const auto vx = px - nx;
+	const auto vy = py - ny;
+	const auto distance = std::sqrt(vx * vx + vy * vy);
+	const auto scale = (distance > radius)
+		? ((distance - radius) / distance)
+		: 0.;
+	const auto sx = nx + radius + vx * scale - 0.5;
+	const auto sy = ny + radius + vy * scale - 0.5;
+	const auto x = int(std::floor(sx));
+	const auto y = int(std::floor(sy));
+	const auto fx = sx - x;
+	const auto fy = sy - y;
+	const auto value = squareAlpha(x, y, bottom) * (1. - fx) * (1. - fy)
+		+ squareAlpha(x + 1, y, bottom) * fx * (1. - fy)
+		+ squareAlpha(x, y + 1, bottom) * (1. - fx) * fy
+		+ squareAlpha(x + 1, y + 1, bottom) * fx * fy;
+	const auto alpha = std::clamp(int(std::round(value)), 1, 255);
+	return getColor(uchar(alpha)).GetValue();
 }
 
 LRESULT CALLBACK WindowShadow::WindowCallback(
@@ -576,17 +860,17 @@ LRESULT WindowShadow::windowCallback(
 		if (hwnd == _handles[0]) {
 			return HTTOP;
 		} else if (hwnd == _handles[1]) {
-			return (yPos < _y + _size)
+			return (yPos < _y + _size + sideOverlap())
 				? HTTOPRIGHT
-				: (yPos >= _y + _h - _size)
+				: (yPos >= _y + _h - _size - sideOverlap())
 				? HTBOTTOMRIGHT
 				: HTRIGHT;
 		} else if (hwnd == _handles[2]) {
 			return HTBOTTOM;
 		} else if (hwnd == _handles[3]) {
-			return (yPos < _y + _size)
+			return (yPos < _y + _size + sideOverlap())
 				? HTTOPLEFT
-				: (yPos >= _y + _h - _size)
+				: (yPos >= _y + _h - _size - sideOverlap())
 				? HTBOTTOMLEFT
 				: HTLEFT;
 		} else {

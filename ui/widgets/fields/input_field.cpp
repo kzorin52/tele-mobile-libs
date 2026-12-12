@@ -2089,6 +2089,15 @@ InputField::InputField(
 	connect(bar, &QScrollBar::valueChanged, [=] {
 		_scrollTop = bar->value();
 	});
+	if (_mode != Mode::SingleLine) {
+		// A grapheme wider than the field can't wrap and widens the document.
+		const auto hbar = _inner->horizontalScrollBar();
+		connect(hbar, &QScrollBar::rangeChanged, [=](int, int max) {
+			if (max > 0) {
+				hbar->setRange(0, 0);
+			}
+		});
+	}
 
 	setCursor(style::cur_text);
 	heightAutoupdated();
@@ -5908,6 +5917,10 @@ void InputField::toggleSelectionMarkdown(const QString &tag) {
 		const auto useTag = selectionMarkdownTagForToggle(tag);
 		if (useTag.isEmpty()) {
 			return;
+		} else if (tag == kTagCode
+			&& Integration::Instance().cycleCodeFormatting()
+			&& selectionCoversWholeLines(from, till)) {
+			range = cycleSelectionCode(range);
 		} else if (HasFullTextTag(getTextWithTagsSelected(), useTag)) {
 			removeMarkdownTag(range, useTag);
 		} else {
@@ -5921,6 +5934,36 @@ void InputField::toggleSelectionMarkdown(const QString &tag) {
 		(position == till) ? range.till : range.from,
 		QTextCursor::KeepAnchor);
 	setTextCursor(restorePosition);
+}
+
+bool InputField::selectionCoversWholeLines(int from, int till) const {
+	const auto newlineAround = [&](int position) {
+		const auto text = getTextWithTagsPart(
+			position - 1,
+			position + 1
+		).text;
+		return text.isEmpty()
+			|| IsNewline(text[0])
+			|| IsNewline(text[text.size() - 1]);
+	};
+	auto end = textCursor();
+	end.movePosition(QTextCursor::End);
+	return (from < till)
+		&& (from <= 0 || newlineAround(from))
+		&& (till >= end.position() || newlineAround(till));
+}
+
+// Whole lines go plain -> code -> pre -> plain.
+auto InputField::cycleSelectionCode(TextRange range) -> TextRange {
+	const auto selected = getTextWithTagsSelected();
+	if (HasFullTextTag(selected, kTagPre)) {
+		removeMarkdownTag(range, kTagPre);
+		return range;
+	} else if (!HasFullTextTag(selected, kTagCode)) {
+		return addMarkdownTag(range, kTagCode);
+	}
+	removeMarkdownTag(range, kTagCode);
+	return addMarkdownTag(range, kTagPre);
 }
 
 void InputField::clearSelectionMarkdown() {

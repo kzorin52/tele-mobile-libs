@@ -11,6 +11,7 @@
 #include "base/flags.h"
 
 class QColor;
+class QRect;
 
 namespace Ui {
 
@@ -18,9 +19,14 @@ class RpWidget;
 
 namespace Platform {
 
+[[nodiscard]] HRGN CreateRoundedWindowRegion(
+	int width,
+	int height,
+	int radius);
+
 class WindowShadow final {
 public:
-	WindowShadow(not_null<RpWidget*> window, QColor color);
+	WindowShadow(not_null<RpWidget*> window, QColor color, int radius = 0);
 	~WindowShadow();
 
 	enum class Change {
@@ -38,6 +44,9 @@ public:
 	void update(Changes changes, WINDOWPOS *pos = nullptr);
 	void updateWindow(int i, POINT *p, SIZE *s = nullptr);
 	void setResizeEnabled(bool enabled);
+	[[nodiscard]] int radius() const;
+	void setRadius(int radius);
+	void setRounded(bool rounded);
 
 private:
 	enum class Direction {
@@ -70,8 +79,30 @@ private:
 	[[nodiscard]] Gdiplus::Color getColor(uchar alpha) const;
 	[[nodiscard]] Gdiplus::SolidBrush getBrush(uchar alpha) const;
 	[[nodiscard]] Gdiplus::Pen getPen(uchar alpha) const;
+	[[nodiscard]] int sideOverlap() const;
+	void initRounding();
+	void fillNotches();
+	void paintRoundedHorizontal(
+		int w,
+		Gdiplus::Graphics *pgraphics0,
+		Gdiplus::Graphics *pgraphics2);
+	void paintRoundedVertical(
+		int h,
+		int from,
+		int to,
+		Gdiplus::Graphics *pgraphics1,
+		Gdiplus::Graphics *pgraphics3);
+	void drawTile(
+		Gdiplus::Graphics *graphics,
+		int corner,
+		int left,
+		int top,
+		QRect from);
+	[[nodiscard]] int squareAlpha(int a, int b, bool bottom) const;
+	[[nodiscard]] Gdiplus::ARGB roundedPixel(int a, int b, bool bottom) const;
 
 	const not_null<RpWidget*> _window;
+	int _radius = 0;
 	HWND _handle = nullptr;
 
 	int _x = 0;
@@ -87,6 +118,11 @@ private:
 
 	bool _hidden = true;
 	bool _resizeEnabled = true;
+	bool _rounded = false;
+
+	int _tileSize = 0;
+	std::array<std::vector<Gdiplus::ARGB>, 4> _tilePixels;
+	std::array<std::unique_ptr<Gdiplus::Bitmap>, 4> _tiles;
 
 	HWND _handles[4] = { nullptr };
 	HDC _contexts[4] = { nullptr };
@@ -100,6 +136,8 @@ private:
 	BYTE _g = 0;
 	BYTE _b = 0;
 	COLORREF _noKeyColor = RGB(255, 255, 255);
+
+	rpl::lifetime _lifetime;
 
 };
 

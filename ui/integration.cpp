@@ -88,6 +88,17 @@ QString Integration::convertTagToMimeTag(const QString &tagId) {
 	return tagId;
 }
 
+bool Integration::skipLinkOnCopy(
+		const TextWithEntities &text,
+		int offset,
+		int length) {
+	return false;
+}
+
+bool Integration::cycleCodeFormatting() {
+	return false;
+}
+
 const Emoji::One *Integration::defaultEmojiVariant(const Emoji::One *emoji) {
 	return emoji;
 }

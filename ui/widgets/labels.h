@@ -143,6 +143,7 @@ public:
 	void setMarkedText(
 		const TextWithEntities &textWithEntities,
 		Text::MarkedContext context = {});
+	Text::String exchangeText(Text::String text);
 	void setSelectable(bool selectable);
 	void setDoubleClickSelectsParagraph(bool doubleClickSelectsParagraph);
 	void setContextCopyText(const QString &copyText);

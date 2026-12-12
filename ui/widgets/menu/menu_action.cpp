@@ -261,6 +261,7 @@ ImportedAction::ImportedAction(
 	not_null<QAction*> action)
 : Action(parent, st, action->text(), nullptr, nullptr, nullptr)
 , _action(action) {
+	setObjectName(action->objectName());
 	const auto sync = [=] {
 		setText(action->text());
 		setEnabled(action->isEnabled());

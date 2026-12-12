@@ -311,6 +311,12 @@ void FlatLabel::setMarkedText(
 	textUpdated();
 }
 
+Text::String FlatLabel::exchangeText(Text::String text) {
+	auto result = std::exchange(_text, std::move(text));
+	textUpdated();
+	return result;
+}
+
 void FlatLabel::setSelectable(bool selectable) {
 	if (_selectable != selectable) {
 		_selection = { 0, 0 };

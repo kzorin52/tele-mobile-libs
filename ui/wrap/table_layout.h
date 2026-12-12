@@ -42,6 +42,11 @@ public:
 
 		return _rows[index].value.data();
 	}
+	[[nodiscard]] bool rowSpans(int index) const {
+		Expects(index >= 0 && index < rowsCount());
+
+		return !_rows[index].label || !_rows[index].value;
+	}
 
 	void insertRow(
 		int atPosition,

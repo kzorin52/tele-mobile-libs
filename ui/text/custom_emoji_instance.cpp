@@ -1001,7 +1001,10 @@ void PaintIconEmoji(
 	const auto rect = QRect(context.position
 		+ QPoint(emoji->padding.left(), emoji->padding.top()), size);
 
-	const auto ratio = style::DevicePixelRatio();
+	// offscreen renders at a higher ratio, like scaled shots, get a sharp frame
+	const auto ratio = std::max(
+		style::DevicePixelRatio(),
+		int(p.device()->devicePixelRatio()));
 	const auto full = size * ratio;
 	const auto invalid = (cache.frame.size() != full);
 	const auto version = style::PaletteVersion();

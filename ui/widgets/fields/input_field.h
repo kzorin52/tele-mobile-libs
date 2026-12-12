@@ -608,6 +608,8 @@ private:
 		TextRange range,
 		const TextWithTags &textWithTags);
 	void toggleSelectionMarkdown(const QString &tag);
+	[[nodiscard]] bool selectionCoversWholeLines(int from, int till) const;
+	[[nodiscard]] TextRange cycleSelectionCode(TextRange range);
 	void clearSelectionMarkdown();
 
 	bool revertFormatReplace();

@@ -95,6 +95,9 @@ public:
 		not_null<Menu::ItemBase*> action,
 		const style::PopupMenu &st);
 	void removeSubmenu(not_null<Menu::ItemBase*> action);
+	void moveSubmenu(
+		not_null<Menu::ItemBase*> from,
+		not_null<Menu::ItemBase*> to);
 	void checkSubmenuShow();
 	bool empty() const;
 

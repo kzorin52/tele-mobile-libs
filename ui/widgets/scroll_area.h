@@ -9,6 +9,7 @@
 #include "ui/rp_widget.h"
 #include "ui/ui_utility.h"
 #include "ui/effects/animations.h"
+#include "ui/widgets/smooth_wheel.h"
 #include "base/object_ptr.h"
 #include "base/timer.h"
 #include "styles/style_widgets.h"
@@ -264,6 +265,7 @@ private:
 	base::Timer _touchScrollTimer;
 
 	Fn<bool(not_null<QWheelEvent*>)> _customWheelProcess;
+	SmoothWheel _smoothWheel;
 	Fn<bool(not_null<QTouchEvent*>)> _customTouchProcess;
 	Fn<bool(QPoint, Qt::ScrollPhase)> _crossAxisWheelProcess;
 	ScrollDirectionLock _wheelDirectionLock;

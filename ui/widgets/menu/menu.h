@@ -50,6 +50,7 @@ public:
 		int position,
 		base::unique_qptr<ItemBase> widget);
 	void removeAction(int position);
+	[[nodiscard]] base::unique_qptr<ItemBase> takeAction(int position);
 	void clearActions();
 	void clearLastSeparator();
 	void finishAnimating();

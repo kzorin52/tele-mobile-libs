@@ -48,16 +48,25 @@ namespace Ui::Platform {
 namespace {
 
 constexpr auto kMaxGeometryDeliveries = 4;
+constexpr auto kRoundedCornersRadius = 8;
 
 constexpr auto kDWMWCP_ROUND = DWORD(2);
 constexpr auto kDWMWCP_DONOTROUND = DWORD(1);
 constexpr auto kDWMWA_WINDOW_CORNER_PREFERENCE = DWORD(33);
 constexpr auto kDWMWA_CAPTION_COLOR = DWORD(35);
 constexpr auto kDWMWA_TEXT_COLOR = DWORD(36);
+constexpr auto kWS_EX_NOREDIRECTIONBITMAP = LONG_PTR(0x00200000L);
 
 // Undocumented messages of classic (unthemed) caption painting.
 constexpr auto kWM_NCUAHDRAWCAPTION = UINT(0x00AE);
 constexpr auto kWM_NCUAHDRAWFRAME = UINT(0x00AF);
+
+bool RoundedCorners = false;
+
+[[nodiscard]] base::flat_set<not_null<WindowHelper*>> &Helpers() {
+	static auto result = base::flat_set<not_null<WindowHelper*>>();
+	return result;
+}
 
 UINT(__stdcall *GetDpiForWindow)(_In_ HWND hwnd);
 
@@ -221,10 +230,13 @@ WindowHelper::WindowHelper(not_null<RpWidget*> window)
 , NativeEventFilter(window)
 , _title(Ui::CreateChild<TitleWidget>(window.get()))
 , _body(Ui::CreateChild<RpWidget>(window.get())) {
+	Helpers().emplace(this);
 	init();
 }
 
-WindowHelper::~WindowHelper() = default;
+WindowHelper::~WindowHelper() {
+	Helpers().remove(this);
+}
 
 void WindowHelper::initInWindow(not_null<RpWindow*> window) {
 	_title->initInWindow(window);
@@ -375,7 +387,10 @@ void WindowHelper::updateShadow() {
 		_shadow.reset();
 		return;
 	}
-	_shadow.emplace(window(), st::windowShadowFg->c);
+	_shadow.emplace(
+		window(),
+		st::windowShadowFg->c,
+		roundedCornersRadius());
 	_shadow->setResizeEnabled(!fixedSize());
 	using Change = WindowShadow::Change;
 	const auto noShadowStates = (Qt::WindowMinimized | Qt::WindowMaximized);
@@ -387,6 +402,7 @@ void WindowHelper::updateShadow() {
 }
 
 void WindowHelper::updateCornersRounding() {
+	updateCornersRegion();
 	if (!_handle || !::Platform::IsWindows11OrGreater()) {
 		return;
 	}
@@ -398,6 +414,108 @@ void WindowHelper::updateCornersRounding() {
 		kDWMWA_WINDOW_CORNER_PREFERENCE,
 		&preference,
 		sizeof(preference));
+}
+
+void WindowHelper::updateRoundedCorners() {
+	if (_shadow) {
+		_shadow->setRadius(roundedCornersRadius());
+	}
+	updateCornersRegion();
+}
+
+void WindowHelper::updateCornersRegion(QSize target) {
+	if (!_handle) {
+		return;
+	}
+	const auto rounded = !_isFullScreen
+		&& !IsZoomed(_handle)
+		&& !IsIconic(_handle);
+	const auto radius = rounded ? roundedCornersRadius() : 0;
+	auto rect = RECT();
+	const auto size = !radius
+		? QSize()
+		: !target.isEmpty()
+		? target
+		: GetWindowRect(_handle, &rect)
+		? QSize(rect.right - rect.left, rect.bottom - rect.top)
+		: QSize();
+	const auto region = size.isEmpty()
+		? nullptr
+		: CreateRoundedWindowRegion(size.width(), size.height(), radius);
+	if (_shadow) {
+		_shadow->setRounded(region != nullptr);
+	}
+	if (!region) {
+		if (_roundedHandle == _handle) {
+			_updatingRegion = true;
+			SetWindowRgn(_handle, nullptr, TRUE);
+			_updatingRegion = false;
+			_roundedHandle = nullptr;
+		}
+		return;
+	}
+	const auto redraw = target.isEmpty()
+		&& ((_roundedHandle != _handle)
+			|| (_roundedSize != size)
+			|| (_roundedRadius != radius));
+	const auto was = _roundedHandle;
+	_roundedHandle = _handle;
+	_updatingRegion = true;
+	if (SetWindowRgn(_handle, region, redraw ? TRUE : FALSE)) {
+		_roundedSize = size;
+		_roundedRadius = radius;
+	} else {
+		_roundedHandle = was;
+		DeleteObject(region);
+	}
+	_updatingRegion = false;
+}
+
+bool WindowHelper::classicCaptionPainter() const {
+	return !::Platform::IsWindows8OrGreater()
+		|| (_handle && (_roundedHandle == _handle));
+}
+
+void WindowHelper::restoreCornersRegion() {
+	auto current = CreateRectRgn(0, 0, 0, 0);
+	const auto cleared = (GetWindowRgn(_handle, current) == ERROR);
+	DeleteObject(current);
+	auto rect = RECT();
+	const auto resized = GetWindowRect(_handle, &rect)
+		&& (QSize(rect.right - rect.left, rect.bottom - rect.top)
+			!= _roundedSize);
+	const auto unrounded = _isFullScreen || IsZoomed(_handle);
+	if (cleared || resized || (unrounded && _roundedHandle == _handle)) {
+		updateCornersRegion();
+	}
+}
+
+void WindowHelper::queueCornersRegionCheck() {
+	if (_cornersRegionCheckQueued) {
+		return;
+	}
+	_cornersRegionCheckQueued = true;
+	InvokeQueued(_title, [=] {
+		_cornersRegionCheckQueued = false;
+		if (_handle && !_updatingRegion && roundedCornersRadius()) {
+			restoreCornersRegion();
+		}
+	});
+}
+
+int WindowHelper::roundedCornersRadius() const {
+	if (!RoundedCorners
+		|| !_handle
+		|| _title->isHidden()
+		|| ::Platform::IsWindows11OrGreater()
+		|| (GetWindowLongPtr(_handle, GWL_EXSTYLE)
+			& kWS_EX_NOREDIRECTIONBITMAP)) {
+		return 0;
+	}
+	const auto dpi = _dpi.current();
+	return dpi
+		? MulDiv(kRoundedCornersRadius, dpi, USER_DEFAULT_SCREEN_DPI)
+		: qRound(kRoundedCornersRadius * window()->devicePixelRatio());
 }
 
 void WindowHelper::setMinimumSize(QSize size) {
@@ -553,6 +671,7 @@ void WindowHelper::init() {
 
 	_dpi.value() | rpl::on_next([=](uint dpi) {
 		updateMargins();
+		updateRoundedCorners();
 	}, window()->lifetime());
 
 	if (_handle && !::Platform::IsWindows8OrGreater()) {
@@ -642,7 +761,7 @@ bool WindowHelper::filterNativeEvent(
 	} return false;
 
 	case WM_NCPAINT: {
-		if (::Platform::IsWindows8OrGreater() || _title->isHidden()) {
+		if (!classicCaptionPainter() || _title->isHidden()) {
 			return false;
 		}
 		if (result) *result = 0;
@@ -650,13 +769,14 @@ bool WindowHelper::filterNativeEvent(
 
 	case WM_SETTEXT:
 	case WM_SETICON: {
-		if (::Platform::IsWindows8OrGreater() || _title->isHidden()) {
+		if (!classicCaptionPainter() || _title->isHidden()) {
 			return false;
 		}
 		// Classic caption painter reacts to these bypassing WM_NCPAINT,
 		// so hide the window from it while DefWindowProc stores the value.
 		const auto style = GetWindowLongPtr(_handle, GWL_STYLE);
-		SetWindowLongPtr(_handle, GWL_STYLE, style & ~WS_VISIBLE);
+		const auto hide = _roundedHandle ? WS_CAPTION : WS_VISIBLE;
+		SetWindowLongPtr(_handle, GWL_STYLE, style & ~hide);
 		const auto res = DefWindowProc(_handle, msg, wParam, lParam);
 		SetWindowLongPtr(_handle, GWL_STYLE, style);
 		if (result) *result = res;
@@ -664,7 +784,7 @@ bool WindowHelper::filterNativeEvent(
 
 	case kWM_NCUAHDRAWCAPTION:
 	case kWM_NCUAHDRAWFRAME: {
-		if (::Platform::IsWindows8OrGreater() || _title->isHidden()) {
+		if (!classicCaptionPainter() || _title->isHidden()) {
 			return false;
 		}
 		if (result) *result = 0;
@@ -742,7 +862,8 @@ bool WindowHelper::filterNativeEvent(
 		// painter ignores lParam == -1 and flashes native caption for a frame.
 		const auto layered = GetWindowLongPtr(_handle, GWL_EXSTYLE)
 			& WS_EX_LAYERED;
-		if (IsCompositionEnabled() && !layered) {
+		const auto region = _handle && (_roundedHandle == _handle);
+		if (IsCompositionEnabled() && !layered && !region) {
 			const auto res = DefWindowProc(_handle, msg, wParam, -1);
 			if (result) *result = res;
 		} else {
@@ -753,6 +874,9 @@ bool WindowHelper::filterNativeEvent(
 
 	case WM_WINDOWPOSCHANGING:
 	case WM_WINDOWPOSCHANGED: {
+		if (_updatingRegion) {
+			return false;
+		}
 		auto placement = WINDOWPLACEMENT{
 			.length = sizeof(WINDOWPLACEMENT),
 		};
@@ -769,6 +893,30 @@ bool WindowHelper::filterNativeEvent(
 				_shadow->update(
 					WindowShadow::Change::Moved | WindowShadow::Change::Resized,
 					(WINDOWPOS*)lParam);
+			}
+		}
+		if (msg == WM_WINDOWPOSCHANGING
+			&& (_roundedHandle == _handle)
+			&& roundedCornersRadius()) {
+			const auto pos = reinterpret_cast<WINDOWPOS*>(lParam);
+			const auto size = QSize(pos->cx, pos->cy);
+			if (!(pos->flags & SWP_NOSIZE)
+				&& !size.isEmpty()
+				&& (size != _roundedSize)) {
+				updateCornersRegion(size);
+			}
+		}
+		if (msg == WM_WINDOWPOSCHANGED && roundedCornersRadius()) {
+			const auto pos = reinterpret_cast<WINDOWPOS*>(lParam);
+			if (IsIconic(_handle)) {
+				if (_roundedHandle == _handle) {
+					updateCornersRegion();
+				}
+			} else {
+				restoreCornersRegion();
+				if (!(pos->flags & SWP_NOMOVE) || !(pos->flags & SWP_NOSIZE)) {
+					queueCornersRegionCheck();
+				}
 			}
 		}
 	} return false;
@@ -875,6 +1023,7 @@ bool WindowHelper::filterNativeEvent(
 		_dpi = LOWORD(wParam);
 		InvokeQueued(_title, [=] {
 			_title->refreshAdditionalPaddings(_handle);
+			updateCornersRegion();
 		});
 	} return false;
 
@@ -1460,6 +1609,19 @@ HWND GetCurrentHandle(not_null<QWindow*> window) {
 std::unique_ptr<BasicWindowHelper> CreateSpecialWindowHelper(
 		not_null<RpWidget*> window) {
 	return std::make_unique<WindowHelper>(window);
+}
+
+void SetWindowsRoundedCorners(bool enabled) {
+	if (RoundedCorners == enabled) {
+		return;
+	}
+	RoundedCorners = enabled;
+	const auto helpers = Helpers();
+	for (const auto helper : helpers) {
+		if (Helpers().contains(helper)) {
+			helper->updateRoundedCorners();
+		}
+	}
 }
 
 bool NativeWindowFrameSupported() {

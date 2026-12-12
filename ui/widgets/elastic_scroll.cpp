@@ -382,6 +382,7 @@ ElasticScroll::ElasticScroll(
 , _position(Position{ 0, 0 })
 , _movement(Movement::None) {
 	setAttribute(Qt::WA_AcceptTouchEvents);
+	_smoothWheel.setWidget(this);
 
 	_bar->visibleFromDragged(
 	) | rpl::on_next([=](int from) {
@@ -855,6 +856,9 @@ bool ElasticScroll::handleWheelEvent(
 	const auto touch = (source != WheelSource::Wheel);
 	const auto exact = (source == WheelSource::ExactTouch);
 	const auto phase = e->phase();
+	if (touch || phase != Qt::NoScrollPhase) {
+		_smoothWheel.stop();
+	}
 	auto ownAxisLocked = false;
 	if (_wheelDirectionLocked || _crossAxisWheelProcess) {
 		const auto lockDelta = exact
@@ -922,7 +926,17 @@ bool ElasticScroll::handleWheelEvent(
 			if (!weak) {
 				return true;
 			}
-			tryScrollTo(_state.visibleFrom + delta);
+			const auto smooth = _vertical
+				&& !touch
+				&& _smoothWheel.handle(
+					e,
+					delta,
+					[=] { return scrollTop(); },
+					[=] { return scrollTopMax(); },
+					[=](int top) { tryScrollTo(top); });
+			if (!smooth) {
+				tryScrollTo(_state.visibleFrom + delta);
+			}
 			_movement = Movement::None;
 		} else if (!_overscrollReturnAnimation.animating()) {
 			overscrollReturn();

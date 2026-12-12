@@ -53,6 +53,8 @@ public:
 	void overrideSystemButtonDown(HitTestResult button) override;
 
 private:
+	friend void SetWindowsRoundedCorners(bool enabled);
+
 	void init();
 	void updateMargins();
 	void updateCloaking();
@@ -62,6 +64,12 @@ private:
 	void updateWindowFrameColors(bool active);
 	void updateShadow();
 	void updateCornersRounding();
+	void updateRoundedCorners();
+	void updateCornersRegion(QSize target = QSize());
+	void restoreCornersRegion();
+	void queueCornersRegionCheck();
+	[[nodiscard]] bool classicCaptionPainter() const;
+	[[nodiscard]] int roundedCornersRadius() const;
 	void fixMaximizedWindow();
 	void updateSizeConstraints();
 	[[nodiscard]] QRect moveNativeWindow(QRect rect);
@@ -95,6 +103,11 @@ private:
 	std::optional<int> _minimumBodyHeight;
 	std::optional<int> _maximumBodyHeight;
 	HWND _handle = nullptr;
+	HWND _roundedHandle = nullptr;
+	QSize _roundedSize;
+	int _roundedRadius = 0;
+	bool _updatingRegion = false;
+	bool _cornersRegionCheckQueued = false;
 	bool _updatingMargins = false;
 	bool _isFullScreen = false;
 	bool _isMaximizedAndTranslucent = false;

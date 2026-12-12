@@ -158,6 +158,7 @@ TitleControls::TitleControls(
 			_activeState = active;
 			updateButtonsState();
 		}
+		handleWindowStateChanged(window()->windowState());
 	}, _close->lifetime());
 }
 
@@ -206,6 +207,9 @@ void TitleControls::init(Fn<void(bool maximized)> maximize) {
 	});
 	_minimize->setPointerCursor(false);
 	_maximizeRestore->setClickedCallback([=] {
+		// A geometry change can drop the maximized or full screen state
+		// without a state change event, so ask the window itself.
+		handleWindowStateChanged(window()->windowState());
 		const auto weak = base::make_weak(_maximizeRestore.data());
 		if (maximize) {
 			maximize(!_maximizedState);

@@ -213,6 +213,17 @@ void PopupMenu::removeSubmenu(not_null<Menu::ItemBase*> action) {
 	}
 }
 
+void PopupMenu::moveSubmenu(
+		not_null<Menu::ItemBase*> from,
+		not_null<Menu::ItemBase*> to) {
+	auto menu = _submenus.take(from);
+	if (!menu) {
+		return;
+	}
+	from->setHasSubmenu(false);
+	attachSubmenu(to, std::move(*menu));
+}
+
 void PopupMenu::checkSubmenuShow() {
 	if (_activeSubmenu) {
 		return;

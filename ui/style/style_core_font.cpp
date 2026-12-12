@@ -50,6 +50,8 @@ namespace {
 constexpr auto kSubSuperMultiplier = 0.75;
 
 QString Custom;
+bool CustomFix = false;
+QString OpenSansFolder;
 
 } // namespace
 
@@ -60,6 +62,14 @@ const QString &SystemFontTag() {
 
 void SetCustomFont(const QString &font) {
 	Custom = font;
+}
+
+void SetCustomFontFix(bool enabled) {
+	CustomFix = enabled;
+}
+
+void SetOpenSansFolder(const QString &folder) {
+	OpenSansFolder = folder;
 }
 
 namespace internal {
@@ -237,7 +247,10 @@ struct Metrics {
 
 		auto heights = std::array<float64, kCount>{};
 		for (auto i = 0; i != kCount; ++i) {
-			heights[i] = -metrics.boundingRect(QChar(Test[i])).y();
+			const auto letter = QChar(Test[i]);
+			heights[i] = CustomFix
+				? -metrics.tightBoundingRect(QString(letter)).y()
+				: -metrics.boundingRect(letter).y();
 		}
 		ranges::sort(heights);
 		//return heights[kCount / 2];
@@ -343,6 +356,13 @@ struct Metrics {
 	font.setPixelSize(size);
 
 	const auto adjust = (overriden || system);
+#ifdef Q_OS_WIN
+	if (CustomFix && adjust) {
+		// GDI takes the line metrics from usWinAscent / usWinDescent, which
+		// fonts covering tall scripts inflate, DirectWrite reads typo metrics.
+		font.setHintingPreference(QFont::PreferVerticalHinting);
+	}
+#endif // Q_OS_WIN
 	const auto metrics = ComputeMetrics(font, adjust);
 
 	if (monospace || !(flags & FontFlag::SubOrSuper)) {
@@ -395,7 +415,16 @@ void StartFonts() {
 	const auto name = u"Open Sans"_q;
 
 	for (const auto &file : QDir(u":/gui/fonts/"_q).entryInfoList()) {
+		if (!OpenSansFolder.isEmpty()
+			&& file.fileName().startsWith(u"OpenSans-"_q)) {
+			continue;
+		}
 		LoadCustomFont(Ui::Text::FontPath(file.canonicalFilePath()));
+	}
+	if (!OpenSansFolder.isEmpty()) {
+		for (const auto &file : QDir(OpenSansFolder).entryInfoList()) {
+			LoadCustomFont(Ui::Text::FontPath(file.canonicalFilePath()));
+		}
 	}
 
 	if (!QFontInfo(name).family().trimmed().startsWith(

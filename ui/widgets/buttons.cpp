@@ -989,6 +989,15 @@ int SettingsButton::fullTextWidth() const {
 	return _text.maxWidth();
 }
 
+rpl::producer<int> SettingsButton::fullTextWidthValue() const {
+	return _fullTextWidth.value();
+}
+
+void SettingsButton::setTextOverride(std::optional<QString> text) {
+	_textOverride = std::move(text);
+	applyText();
+}
+
 void SettingsButton::paintEvent(QPaintEvent *e) {
 	auto p = QPainter(this);
 
@@ -1089,12 +1098,21 @@ void SettingsButton::onStateChanged(
 }
 
 void SettingsButton::setText(TextWithEntities &&text) {
+	_textSource = std::move(text);
+	applyText();
+}
+
+void SettingsButton::applyText() {
 	const auto minResizeWidth = (_allowTextLines == 1) ? kQFixedMax : 1;
 	if (_text.minResizeWidth() != minResizeWidth) {
 		_text = Text::String(minResizeWidth);
 	}
-	_textSource = std::move(text);
-	_text.setMarkedText(_st.style, _textSource, kMarkupTextOptions, _context);
+	_text.setMarkedText(
+		_st.style,
+		_textOverride ? TextWithEntities{ *_textOverride } : _textSource,
+		kMarkupTextOptions,
+		_context);
+	_fullTextWidth = _text.maxWidth();
 	accessibilityNameChanged();
 	if (_allowTextLines != 1) {
 		resizeToWidth(widthNoMargins());

@@ -2566,10 +2566,19 @@ TextForMimeData TextForMimeData::WithExpandedLinks(
 		result.expanded = text.text;
 	} else {
 		auto from = 0;
+		auto skipped = false;
 		for (const auto &entity : text.entities) {
 			if (entity.type() != EntityType::CustomUrl) {
 				continue;
 			} else if (!entity.validForText(text.text.size())) {
+				continue;
+			}
+			if (Ui::Integration::Exists()
+				&& Ui::Integration::Instance().skipLinkOnCopy(
+					text,
+					entity.offset(),
+					entity.length())) {
+				skipped = true;
 				continue;
 			}
 			// This logic is duplicated in Ui::Text::String::toText.
@@ -2591,6 +2600,19 @@ TextForMimeData TextForMimeData::WithExpandedLinks(
 		if (const auto add = till - from; add > 0) {
 			result.expanded.append(text.text.data() + from, add);
 			from = till;
+		}
+		if (skipped) {
+			auto &entities = result.rich.entities;
+			entities.erase(ranges::remove_if(
+				entities,
+				[&](const EntityInText &entity) {
+					return (entity.type() == EntityType::CustomUrl)
+						&& entity.validForText(text.text.size())
+						&& Ui::Integration::Instance().skipLinkOnCopy(
+							text,
+							entity.offset(),
+							entity.length());
+				}), entities.end());
 		}
 	}
 	return result;

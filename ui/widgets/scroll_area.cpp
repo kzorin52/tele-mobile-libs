@@ -415,6 +415,7 @@ ScrollArea::ScrollArea(
 , _touchEnabled(handleTouch) {
 	setLayoutDirection(style::LayoutDirection());
 	setFocusPolicy(Qt::NoFocus);
+	_smoothWheel.setWidget(this);
 
 	_verticalBar->shadowVisibilityChanged(
 	) | rpl::on_next([=](const ScrollBar::ShadowVisibility &data) {
@@ -646,6 +647,22 @@ bool ScrollArea::viewportEvent(QEvent *e) {
 						{ int(base::SafeRound(delta.x())), 0 },
 						phase);
 			}
+		}
+		const auto bar = verticalScrollBar();
+		const auto page = std::max(bar->pageStep(), 1);
+		const auto pixels = std::clamp(
+			(-ev->angleDelta().y() / 120)
+				* bar->singleStep()
+				* QApplication::wheelScrollLines(),
+			-page,
+			page);
+		if (_smoothWheel.handle(
+				ev,
+				pixels,
+				[=] { return scrollTop(); },
+				[=] { return scrollTopMax(); },
+				[=](int top) { scrollToY(top); })) {
+			return true;
 		}
 	}
 	return QScrollArea::viewportEvent(e);
