@@ -328,4 +328,8 @@ void init(const QString &path) {
 	}
 }
 
+void flush() {
+	details::Write();
+}
+
 } // namespace base::options

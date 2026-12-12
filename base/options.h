@@ -143,5 +143,6 @@ template <typename Type>
 [[nodiscard]] bool deserialize(const QString &json);
 void reset();
 void init(const QString &path);
+void flush();
 
 } // namespace base::options
