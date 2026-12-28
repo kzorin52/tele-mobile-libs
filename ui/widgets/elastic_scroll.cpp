@@ -415,6 +415,17 @@ ElasticScroll::ElasticScroll(
 	) | rpl::on_next([=](int from) {
 		tryScrollTo(from, false);
 	}, _bar->lifetime());
+
+	if (_vertical && PhoneMode()) {
+		PhoneEdgeValue(
+		) | rpl::on_next([=] {
+			const auto edge = PhoneEdgeOverlap(this);
+			if (_phoneEdge != edge) {
+				_phoneEdge = edge;
+				updateState();
+			}
+		}, lifetime());
+	}
 }
 
 ElasticScroll::~ElasticScroll() {
@@ -732,7 +743,7 @@ int ElasticScroll::scrollWidth() const {
 int ElasticScroll::scrollHeight() const {
 	return (!_vertical || !_widget)
 		? height()
-		: std::max(_widget->height(), height());
+		: std::max(_widget->height() + _phoneEdge, height());
 }
 
 int ElasticScroll::scrollLeftMax() const {
@@ -1643,6 +1654,7 @@ void ElasticScroll::setContentBottomInset(int inset) {
 }
 
 void ElasticScroll::resizeEvent(QResizeEvent *e) {
+	_phoneEdge = PhoneEdgeOverlap(this);
 	const auto rtl = (layoutDirection() == Qt::RightToLeft);
 	_bar->setGeometry(_vertical
 		? QRect(

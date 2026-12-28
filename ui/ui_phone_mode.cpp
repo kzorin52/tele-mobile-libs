@@ -28,6 +28,11 @@ QSize PhoneViewportNow;
 	return result;
 }
 
+[[nodiscard]] rpl::variable<int> &PhoneEdgeNow() {
+	static auto result = rpl::variable<int>();
+	return result;
+}
+
 } // namespace
 
 void SetPhoneMode(bool enabled) {
@@ -38,7 +43,8 @@ bool PhoneMode() {
 	return PhoneModeEnabled;
 }
 
-void SetPhoneInsets(QMargins insets) {
+void SetPhoneInsets(QMargins insets, int edge) {
+	PhoneEdgeNow() = edge;
 	PhoneInsetsNow() = insets;
 }
 
@@ -61,6 +67,28 @@ QRect PhoneAvailableGeometry(const QWidget *inside, QRect screen) {
 	return QRect(window->mapToGlobal(QPoint()), window->size())
 		.marginsRemoved(PhoneInsets())
 		.intersected(screen);
+}
+
+int PhoneEdge() {
+	return PhoneEdgeNow().current();
+}
+
+rpl::producer<int> PhoneEdgeValue() {
+	return PhoneEdgeNow().value();
+}
+
+int PhoneBarSkip() {
+	return PhoneEdge() * 3 / 5;
+}
+
+int PhoneEdgeOverlap(not_null<const QWidget*> widget) {
+	const auto edge = PhoneEdge();
+	if (!edge) {
+		return 0;
+	}
+	const auto window = widget->window();
+	const auto bottom = widget->mapTo(window, QPoint(0, widget->height()));
+	return std::clamp(edge - (window->height() - bottom.y()), 0, edge);
 }
 
 void SetPhoneViewport(QSize size) {

@@ -236,11 +236,11 @@ void LayerStackWidget::BackgroundWidget::paintPhoneMainMenu(
 		QPainter &p,
 		int right) {
 	const auto insets = PhoneInsets();
-	const auto bottom = height() - insets.bottom();
+	const auto bottom = height() - insets.bottom() + PhoneEdge();
 	p.setOpacity(1.);
 	p.fillRect(myrtlrect(0, 0, right, insets.top()), st::mainMenuBg);
 	p.fillRect(
-		myrtlrect(0, bottom, right, insets.bottom()),
+		myrtlrect(0, bottom, right, height() - bottom),
 		st::mainMenuBg);
 	if (!_mainMenuCache.isNull()) {
 		p.drawPixmap(

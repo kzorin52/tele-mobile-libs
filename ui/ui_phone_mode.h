@@ -21,12 +21,17 @@ namespace Ui {
 void SetPhoneMode(bool enabled);
 [[nodiscard]] bool PhoneMode();
 
-void SetPhoneInsets(QMargins insets);
+void SetPhoneInsets(QMargins insets, int edge);
 [[nodiscard]] QMargins PhoneInsets();
 [[nodiscard]] rpl::producer<QMargins> PhoneInsetsValue();
 [[nodiscard]] QRect PhoneAvailableGeometry(
 	const QWidget *inside,
 	QRect screen);
+
+[[nodiscard]] int PhoneEdge();
+[[nodiscard]] rpl::producer<int> PhoneEdgeValue();
+[[nodiscard]] int PhoneBarSkip();
+[[nodiscard]] int PhoneEdgeOverlap(not_null<const QWidget*> widget);
 
 void SetPhoneViewport(QSize size);
 [[nodiscard]] QSize PhoneViewport();

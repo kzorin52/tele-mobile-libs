@@ -345,6 +345,7 @@ private:
 	int _barTopInset = 0;
 	int _barBottomInset = 0;
 	int _contentBottomInset = 0;
+	int _phoneEdge = 0;
 	ScrollState _state;
 
 	base::Timer _touchTimer;
