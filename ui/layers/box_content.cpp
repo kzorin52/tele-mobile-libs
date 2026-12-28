@@ -13,6 +13,7 @@
 #include "ui/wrap/fade_wrap.h"
 #include "ui/text/text_utilities.h"
 #include "ui/rect_part.h"
+#include "ui/ui_phone_mode.h"
 #include "ui/ui_utility.h"
 #include "base/timer.h"
 #include "styles/style_layers.h"
@@ -359,6 +360,7 @@ void BoxContent::updateShadowsVisibility(anim::type animated) {
 void BoxContent::setDimensionsToContent(
 		int newWidth,
 		not_null<RpWidget*> content) {
+	newWidth = PhoneBoxWidth(newWidth);
 	content->resizeToWidth(newWidth);
 	content->heightValue(
 	) | rpl::on_next([=](int height) {

@@ -18,6 +18,7 @@
 #include "ui/painter.h"
 #include "ui/integration.h"
 #include "ui/screen_reader_mode.h"
+#include "ui/ui_phone_mode.h"
 #include "base/timer.h"
 #include "ui/ui_utility.h"
 
@@ -293,6 +294,23 @@ void PopupMenu::updateRoundingOverlay() {
 	_roundingOverlay->setAttribute(Qt::WA_TransparentForMouseEvents);
 }
 
+int PopupMenu::countScrollHeight(int wanted) const {
+	const auto limited = _st.maxHeight
+		? std::min(_st.maxHeight, wanted)
+		: wanted;
+	if (!PhoneMode()) {
+		return limited;
+	}
+	const auto available = PhoneAvailableGeometry(
+		parentWidget(),
+		screen()->availableGeometry()).height();
+	const auto around = _padding - _margins;
+	return std::clamp(
+		available - around.top() - around.bottom(),
+		std::min(limited, st::phoneMenuItemHeight),
+		limited);
+}
+
 void PopupMenu::handleMenuResize() {
 	if (_switchState) {
 		return;
@@ -300,9 +318,7 @@ void PopupMenu::handleMenuResize() {
 	auto newWidth = _padding.left() + _st.scrollPadding.left() + _menu->width() + _st.scrollPadding.right() + _padding.right();
 	auto newHeight = _padding.top() + _st.scrollPadding.top() + _menu->height() + _st.scrollPadding.bottom() + _padding.bottom();
 	const auto wantedHeight = newHeight - _padding.top() - _padding.bottom();
-	const auto scrollHeight = _st.maxHeight
-		? std::min(_st.maxHeight, wantedHeight)
-		: wantedHeight;
+	const auto scrollHeight = countScrollHeight(wantedHeight);
 	_scroll->resize(
 		newWidth - _padding.left() - _padding.right(),
 		scrollHeight);
@@ -439,6 +455,8 @@ void PopupMenu::paintBg(QPainter &p) {
 
 void PopupMenu::handleActivated(const Menu::CallbackData &data) {
 	if (data.source != TriggeredSource::Mouse || _submenus.empty()) {
+		return;
+	} else if (PhoneMode() && _submenus.contains(data.action)) {
 		return;
 	} else if (!popupSubmenuFromAction(data)) {
 		clearSubmenuAim();
@@ -695,12 +713,23 @@ void PopupMenu::mousePressEvent(QMouseEvent *e) {
 	}
 }
 
+bool PopupMenu::leavesTouchToMouse(not_null<QTouchEvent*> e) const {
+	return PhoneMode()
+		&& (e->type() == QEvent::TouchBegin)
+		&& !e->touchPoints().isEmpty()
+		&& !_scroll->scrollTopMax()
+		&& _scroll->geometry().contains(mapFromGlobal(
+			e->touchPoints().front().screenPos().toPoint()));
+}
+
 bool PopupMenu::eventFilter(QObject *o, QEvent *e) {
 	const auto type = e->type();
 	if (type == QEvent::TouchBegin
 		|| type == QEvent::TouchUpdate
 		|| type == QEvent::TouchEnd) {
-		if (o == windowHandle() && isActiveWindow()) {
+		if (o == windowHandle()
+			&& isActiveWindow()
+			&& !leavesTouchToMouse(static_cast<QTouchEvent*>(e))) {
 			e->setAccepted(
 				_touchForward.handle(this, static_cast<QTouchEvent*>(e)));
 			return e->isAccepted();
@@ -746,7 +775,9 @@ void PopupMenu::childHiding(PopupMenu *child) {
 	}
 	if (!_hiding && !isHidden()) {
 		raise();
-		activateWindow();
+		if (!PhoneMode()) {
+			activateWindow();
+		}
 	}
 }
 
@@ -1122,7 +1153,9 @@ bool PopupMenu::prepareGeometryFor(
 			_additionalMenuPadding.left() - _boxShadow.extend().left(),
 			0),
 		_padding.top() - _topShift);
-	auto r = screen ? screen->availableGeometry() : QRect();
+	auto r = screen
+		? PhoneAvailableGeometry(parentWidget(), screen->availableGeometry())
+		: QRect();
 #if QT_VERSION >= QT_VERSION_CHECK(6, 11, 0) && defined QT_FEATURE_wayland && QT_CONFIG(wayland) && !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API
 	using namespace QNativeInterface::Private;
 	if (const auto native
@@ -1230,7 +1263,9 @@ void PopupMenu::showPrepared(TriggeredSource source) {
 	}
 	Platform::ShowOverAll(this);
 	raise();
-	activateWindow();
+	if (!PhoneMode()) {
+		activateWindow();
+	}
 	if (Ui::ScreenReaderModeActive()) {
 		_menu->setShowSource(TriggeredSource::Keyboard);
 	} else {
@@ -1418,9 +1453,7 @@ void PopupMenu::swapStashed(SwitchDirection direction) {
 	const auto wantedHeight = _st.scrollPadding.top()
 		+ newMenuHeight
 		+ _st.scrollPadding.bottom();
-	const auto newScrollHeight = _st.maxHeight
-		? std::min(_st.maxHeight, wantedHeight)
-		: wantedHeight;
+	const auto newScrollHeight = countScrollHeight(wantedHeight);
 
 	_switchState = std::make_unique<SwitchState>();
 	_switchState->direction = direction;
@@ -1547,7 +1580,9 @@ int PopupMenu::computePositionShift(int targetScrollHeight) const {
 	if (!screen) {
 		return 0;
 	}
-	const auto r = screen->availableGeometry();
+	const auto r = PhoneAvailableGeometry(
+		parentWidget(),
+		screen->availableGeometry());
 	const auto targetH = _padding.top()
 		+ targetScrollHeight
 		+ _padding.bottom();

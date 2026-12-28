@@ -8,6 +8,7 @@
 
 #include "ui/widgets/scroll_math.h"
 #include "ui/painter.h"
+#include "ui/ui_phone_mode.h"
 #include "ui/ui_utility.h"
 #include "base/qt/qt_common_adapters.h"
 #include "styles/style_widgets.h"
@@ -21,7 +22,6 @@ namespace {
 
 constexpr auto kOverscrollFromThreshold = -(1 << 30);
 constexpr auto kOverscrollTillThreshold = (1 << 30);
-constexpr auto kTouchOverscrollMultiplier = 2;
 
 // Rubber-band physics matching WebKit / Chromium
 // (blink::ElasticOverscrollControllerExponential), which in turn
@@ -228,6 +228,33 @@ void ElasticScrollBar::updateState(ScrollState state) {
 	}
 }
 
+void ElasticScrollBar::paintRounded(
+		QPainter &p,
+		QRect rect,
+		float64 radius) const {
+	const auto cap = int(std::ceil(radius));
+	const auto ratio = p.device()->devicePixelRatio();
+	if (!PhoneMode()
+		|| !_vertical
+		|| rect.height() <= 4 * cap
+		|| rect.width() < 2 * radius
+		|| ratio != p.device()->devicePixelRatioF()) {
+		p.drawRoundedRect(rect, radius, radius);
+		return;
+	}
+	const auto top = QRect(rect.topLeft(), QSize(rect.width(), cap));
+	const auto bottom = top.translated(0, rect.height() - cap);
+	p.save();
+	p.setClipRect(top, Qt::IntersectClip);
+	p.drawRoundedRect(top.adjusted(0, 0, 0, 2 * cap), radius, radius);
+	p.restore();
+	p.save();
+	p.setClipRect(bottom, Qt::IntersectClip);
+	p.drawRoundedRect(bottom.adjusted(0, -2 * cap, 0, 0), radius, radius);
+	p.restore();
+	p.fillRect(rect.adjusted(0, cap, 0, -cap), p.brush());
+}
+
 void ElasticScrollBar::paintEvent(QPaintEvent *e) {
 	if (_bar.isEmpty() || _st.barHidden) {
 		hide();
@@ -256,9 +283,9 @@ void ElasticScrollBar::paintEvent(QPaintEvent *e) {
 	if (radius) {
 		PainterHighQualityEnabler hq(p);
 		p.setBrush(bg);
-		p.drawRoundedRect(_area, radius, radius);
+		paintRounded(p, _area, radius);
 		p.setBrush(bar);
-		p.drawRoundedRect(_bar, radius, radius);
+		paintRounded(p, _bar, radius);
 	} else {
 		p.fillRect(_area, bg);
 		p.fillRect(_bar, bar);
@@ -376,7 +403,7 @@ ElasticScroll::ElasticScroll(
 : RpWidget(parent)
 , _st(st)
 , _bar(std::make_unique<ElasticScrollBar>(this, _st, orientation))
-, _touchTimer([=] { _touchRightButton = true; })
+, _touchTimer([=] { touchHold(); })
 , _touchScrollTimer([=] { touchScrollTimer(); })
 , _vertical(orientation == Qt::Vertical)
 , _position(Position{ 0, 0 })
@@ -445,7 +472,22 @@ QWidget *ElasticScroll::viewport() const {
 	return _widget;
 }
 
+void ElasticScroll::touchHold() {
+	if (!PhoneMode()) {
+		_touchRightButton = true;
+		return;
+	}
+	const auto weak = base::make_weak(this);
+	if (SendTouchHold(this, _touchStart) && weak) {
+		_touchPress = false;
+	}
+}
+
 void ElasticScroll::touchDeaccelerate(int32 elapsed) {
+	if (PhoneMode()) {
+		_touchSpeed = TouchDecelerated(_touchSpeed, elapsed);
+		return;
+	}
 	int32 x = _touchSpeed.x();
 	int32 y = _touchSpeed.y();
 	_touchSpeed.setX((x == 0)
@@ -711,16 +753,28 @@ int ElasticScroll::scrollTop() const {
 
 void ElasticScroll::touchScrollTimer() {
 	auto nowTime = crl::now();
-	if (_touchScrollState == TouchScrollState::Acceleration && _touchWaitingAcceleration && (nowTime - _touchAccelerationTime) > 40) {
+	if (_touchScrollState == TouchScrollState::Acceleration && _touchWaitingAcceleration && (nowTime - _touchAccelerationTime) > TouchCatchDelay()) {
 		_touchScrollState = TouchScrollState::Manual;
 		sendWheelEvent(Qt::ScrollEnd);
 		touchResetSpeed();
 	} else if (_touchScrollState == TouchScrollState::Auto || _touchScrollState == TouchScrollState::Acceleration) {
 		int32 elapsed = int32(nowTime - _touchTime);
 		QPoint delta = _touchSpeed * elapsed / 1000;
+		if (!TouchFlingStep(_touchSpeed, &elapsed, &delta)) {
+			return;
+		}
+		const auto was = position();
+		const auto weak = base::make_weak(this);
 		sendWheelEvent(
 			_touchPress ? Qt::ScrollUpdate : Qt::ScrollMomentum,
 			delta);
+		if (!weak) {
+			return;
+		} else if (PhoneMode()
+			&& !_touchPress
+			&& (_overscrollReturning || (position() == was))) {
+			touchResetSpeed();
+		}
 
 		if (_touchSpeed.isNull()) {
 			_touchScrollState = TouchScrollState::Manual;
@@ -728,7 +782,7 @@ void ElasticScroll::touchScrollTimer() {
 			_touchScroll = false;
 			_touchScrollTimer.cancel();
 		} else {
-			_touchTime = nowTime;
+			_touchTime += elapsed;
 		}
 		touchDeaccelerate(elapsed);
 	}
@@ -765,8 +819,9 @@ void ElasticScroll::touchUpdateSpeed() {
 			} else {
 				// we average the speed to avoid strange effects with the last delta
 				if (!_touchSpeed.isNull()) {
-					_touchSpeed.setX(std::clamp((_touchSpeed.x() / 4) + (newSpeedX * 3 / 4), -kMaxScrollFlick, +kMaxScrollFlick));
-					_touchSpeed.setY(std::clamp((_touchSpeed.y() / 4) + (newSpeedY * 3 / 4), -kMaxScrollFlick, +kMaxScrollFlick));
+					const auto limit = TouchFlickLimit();
+					_touchSpeed.setX(std::clamp((_touchSpeed.x() / 4) + (newSpeedX * 3 / 4), -limit, +limit));
+					_touchSpeed.setY(std::clamp((_touchSpeed.y() / 4) + (newSpeedY * 3 / 4), -limit, +limit));
 				} else {
 					_touchSpeed = QPoint(newSpeedX, newSpeedY);
 				}
@@ -1034,7 +1089,7 @@ bool ElasticScroll::handleWheelEvent(
 		return !ignore;
 	}
 	if (touch) {
-		delta *= kTouchOverscrollMultiplier;
+		delta *= TouchOverscrollMultiplier(overscrollPullSide(delta));
 	}
 	if (!_overscrollAccumulated
 		&& overscrollSpringSide(delta)
@@ -1258,7 +1313,8 @@ void ElasticScroll::handleTouchEvent(QTouchEvent *e) {
 			if (_touchScrollState == TouchScrollState::Manual) {
 				_touchScrollState = TouchScrollState::Auto;
 				_touchPreviousPositionValid = false;
-				_touchScrollTimer.callEach(15);
+				_touchSpeed = TouchReleaseSpeed(_touchSpeed, _touchSpeedTime);
+				_touchScrollTimer.start();
 				_touchTime = crl::now();
 			} else if (_touchScrollState == TouchScrollState::Auto) {
 				_touchScrollState = TouchScrollState::Manual;

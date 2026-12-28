@@ -25,6 +25,12 @@
 
 #include <crl/crl_async.h>
 
+#ifdef Q_OS_IOS
+#include <sys/mman.h>
+#include <fcntl.h>
+#include <unistd.h>
+#endif // Q_OS_IOS
+
 namespace Ui {
 namespace Emoji {
 namespace {
@@ -208,6 +214,9 @@ void SaveToFile(int id, const QImage &image, int size, int index) {
 	Expects(image.bytesPerLine() == image.width() * 4);
 
 	QFile f(CacheFilePath(size, index));
+#ifdef Q_OS_IOS
+	f.remove();
+#endif // Q_OS_IOS
 	if (!f.open(QIODevice::WriteOnly)) {
 		if (!QDir::current().mkpath(internal::CacheFileFolder())
 			|| !f.open(QIODevice::WriteOnly)) {
@@ -242,6 +251,60 @@ void SaveToFile(int id, const QImage &image, int size, int index) {
 			).arg(size));
 	}
 }
+
+#ifdef Q_OS_IOS
+
+QImage LoadFromFile(int id, int size, int index) {
+	const auto rows = RowsCount(index);
+	const auto width = kImagesPerRow * size;
+	const auto height = rows * size;
+	constexpr auto kHeaderSize = 4 * sizeof(uint32);
+	const auto fileSize = kHeaderSize
+		+ (width * height * 4)
+		+ openssl::kSha256Size;
+	auto file = QFile(CacheFilePath(size, index));
+	if (!file.open(QIODevice::ReadOnly) || file.size() != fileSize) {
+		return QImage();
+	}
+	const auto mapped = mmap(
+		nullptr,
+		fileSize,
+		PROT_READ | PROT_WRITE,
+		MAP_PRIVATE,
+		file.handle(),
+		0);
+	if (mapped == MAP_FAILED) {
+		return QImage();
+	}
+	const auto header = static_cast<const uint32*>(mapped);
+	if (header[0] != ComputeVersion(id)
+		|| header[1] != size
+		|| header[2] != width
+		|| header[3] != height) {
+		munmap(mapped, fileSize);
+		return QImage();
+	}
+	struct Mapping {
+		void *data = nullptr;
+		size_t size = 0;
+	};
+	auto result = QImage(
+		static_cast<uchar*>(mapped) + kHeaderSize,
+		width,
+		height,
+		width * 4,
+		QImage::Format_ARGB32_Premultiplied,
+		[](void *info) {
+			const auto mapping = static_cast<Mapping*>(info);
+			munmap(mapping->data, mapping->size);
+			delete mapping;
+		},
+		new Mapping{ mapped, size_t(fileSize) });
+	result.setDevicePixelRatio(style::DevicePixelRatio());
+	return result;
+}
+
+#else // Q_OS_IOS
 
 QImage LoadFromFile(int id, int size, int index) {
 	const auto rows = RowsCount(index);
@@ -306,6 +369,8 @@ QImage LoadFromFile(int id, int size, int index) {
 	});
 	return result;
 }
+
+#endif // Q_OS_IOS
 
 QString SpriteFolder(int id) {
 	return id ? internal::SetDataPath(id) + '/' : u":/gui/emoji/"_q;
@@ -419,6 +484,26 @@ bool UniversalImages::ensureLoaded() {
 	}
 	_sprites = LoadAndValidateSprites(_id);
 	return !_sprites.empty();
+}
+
+bool UniversalImages::ensureLoadedOnly(int sprite) {
+	Expects(sprite >= 0 && sprite < SpritesCount);
+
+	if (sprite < _sprites.size() && !_sprites[sprite].isNull()) {
+		return true;
+	}
+	_sprites.clear();
+	const auto folder = SpriteFolder(_id);
+	if (ValidateConfig(_id, folder) != ConfigResult::Good) {
+		return false;
+	}
+	auto image = LoadSprite(folder, sprite, SpriteSize(sprite));
+	if (image.isNull()) {
+		return false;
+	}
+	_sprites.resize(SpritesCount);
+	_sprites[sprite] = std::move(image);
+	return true;
 }
 
 void UniversalImages::clear() {
@@ -861,6 +946,12 @@ void Instance::generateCache() {
 		guard = _generating.make_guard()
 	]() mutable {
 		auto image = universal->generate(size, index);
+#ifdef Q_OS_IOS
+		if (auto mapped = LoadFromFile(universal->id(), size, index)
+			; !mapped.isNull()) {
+			image = std::move(mapped);
+		}
+#endif // Q_OS_IOS
 		crl::on_main(std::move(guard), [
 			=,
 			image = std::move(image)

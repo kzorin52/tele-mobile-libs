@@ -112,6 +112,8 @@ public:
 
 	void handlePressedOutside(QPoint globalPosition);
 
+	[[nodiscard]] const style::Menu &itemStyle(const style::Menu &st);
+
 	void setSelected(int selected, bool isMouseSelection);
 
 	[[nodiscard]] bool hasMouseMoved(const QPoint &globalPosition) const;
@@ -128,6 +130,8 @@ protected:
 
 private:
 	void updateSelected(QPoint globalPosition);
+	void updateSelectedUnderCursor();
+	void chooseByDrag(not_null<ItemBase*> item);
 	void init();
 
 	void clearMouseSelection();
@@ -143,6 +147,9 @@ private:
 		int visibleTop,
 		int visibleBottom) override;
 
+	std::vector<std::pair<
+		const style::Menu*,
+		std::unique_ptr<style::Menu>>> _phoneStyles;
 	const style::Menu &_st;
 	std::optional<QPoint> _lastMouseGlobal;
 	Fn<void(QPoint globalPosition)> _mouseMovedCallback;

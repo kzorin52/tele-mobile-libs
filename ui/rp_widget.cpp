@@ -396,9 +396,9 @@ RpWidget::RpWidget(QWidget *parent)
 		format.setGreenBufferSize(8);
 		format.setBlueBufferSize(8);
 #endif // DESKTOP_APP_USE_ANGLE
-#ifdef Q_OS_MACOS
+#ifdef Q_OS_DARWIN
 		format.setColorSpace(QColorSpace::SRgb);
-#endif // Q_OS_MACOS
+#endif // Q_OS_DARWIN
 		QSurfaceFormat::setDefaultFormat(format);
 		return true;
 	}();

@@ -983,6 +983,8 @@ defaultMenu: Menu {
 
 	ripple: defaultRippleAnimation;
 }
+phoneMenuItemHeight: 42px;
+
 defaultPopupMenu: PopupMenu {
 	shadow: defaultBoxShadow;
 	shadowFallback: windowShadowFgFallback;

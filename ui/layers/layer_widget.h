@@ -284,6 +284,7 @@ private:
 	void fixOrder();
 	void sendFakeMouseEvent();
 	void clearClosingLayers();
+	void relayoutLayers();
 
 	LayerWidget *currentLayer() {
 		return _layers.empty() ? nullptr : _layers.back().get();

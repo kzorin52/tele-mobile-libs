@@ -9,6 +9,7 @@
 #include "ui/image/image_prepare.h"
 #include "ui/painter.h"
 #include "ui/text/text_utilities.h"
+#include "ui/ui_phone_mode.h"
 #include "ui/ui_utility.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/tooltip.h"
@@ -456,6 +457,8 @@ void Widget::updateGeometry() {
 
 	const auto rect = QRect(0, 0, width, height);
 	const auto outer = parentWidget()->size();
+	const auto fullscreen = PhoneMode() && (outer == PhoneViewport());
+	const auto insets = fullscreen ? PhoneInsets() : QMargins();
 	const auto full = QPoint(outer.width(), outer.height());
 	const auto middle = QPoint(
 		(outer.width() - width) / 2,
@@ -476,7 +479,9 @@ void Widget::updateGeometry() {
 			case RectPart::Top:
 				return QPoint(
 					middle.x(),
-					interpolated(-height, _st->margin.top() + add));
+					interpolated(
+						-height,
+						_st->margin.top() + add + insets.top()));
 			case RectPart::Right:
 				return QPoint(
 					full.x() - interpolated(
@@ -488,7 +493,7 @@ void Widget::updateGeometry() {
 					middle.x(),
 					full.y() - interpolated(
 						0,
-						height + _st->margin.bottom() + add));
+						height + _st->margin.bottom() + add + insets.bottom()));
 			}
 			Unexpected("Slide side in Toast::Widget::updateGeometry.");
 		}()));

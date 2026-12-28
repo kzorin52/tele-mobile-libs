@@ -10,6 +10,7 @@
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
 #include "ui/painter.h"
+#include "ui/ui_phone_mode.h"
 #include "base/timer.h"
 #include "styles/style_layers.h"
 #include "styles/palette.h"
@@ -196,10 +197,10 @@ void BoxLayerWidget::parentResized() {
 	}
 	updateMaxRealHeight();
 	auto newHeight = countRealHeight();
-	auto parentSize = parent->size();
+	const auto outer = outerRect();
 	setGeometry(
-		(parentSize.width() - width()) / 2,
-		withMinimalTopSkip((parentSize.height() - newHeight) / 2),
+		outer.x() + (outer.width() - width()) / 2,
+		outer.y() + withMinimalTopSkip((outer.height() - newHeight) / 2),
 		width(),
 		newHeight);
 	update();
@@ -212,7 +213,7 @@ void BoxLayerWidget::updateMaxRealHeight() {
 	const auto containerHeight = outer
 		? outer->height()
 		: parent
-		? parent->height()
+		? outerRect().height()
 		: std::numeric_limits<int>::max() / 2;
 	const auto max = containerHeight
 		- withMinimalTopSkip(margin.top())
@@ -450,6 +451,7 @@ void BoxLayerWidget::setDimensions(
 		int newWidth,
 		int maxHeight,
 		bool forceCenterPosition) {
+	newWidth = PhoneBoxWidth(newWidth);
 	_maxContentHeight = maxHeight;
 
 	auto fullHeight = countFullHeight();
@@ -460,15 +462,18 @@ void BoxLayerWidget::setDimensions(
 			auto oldGeometry = geometry();
 			resize(newWidth, countRealHeight());
 			auto newGeometry = geometry();
-			auto parentHeight = parent->height();
+			const auto outer = outerRect();
+			const auto parentHeight = outer.y() + outer.height();
 			const auto bottomMargin = st().margin.bottom();
 			if (newGeometry.top() + newGeometry.height() + bottomMargin > parentHeight
 				|| forceCenterPosition) {
 				const auto top1 = parentHeight - bottomMargin - newGeometry.height();
-				const auto top2 = (parentHeight - newGeometry.height()) / 2;
-				const auto newTop = withMinimalTopSkip(forceCenterPosition
-					? std::min(top1, top2)
-					: std::max(top1, top2));
+				const auto top2 = outer.y()
+					+ (outer.height() - newGeometry.height()) / 2;
+				const auto newTop = outer.y() + withMinimalTopSkip(
+					(forceCenterPosition
+						? std::min(top1, top2)
+						: std::max(top1, top2)) - outer.y());
 				if (newTop != newGeometry.top()) {
 					move(newGeometry.left(), newTop);
 					resizeEvent(0);
@@ -479,6 +484,10 @@ void BoxLayerWidget::setDimensions(
 			resize(newWidth, countRealHeight());
 		}
 	}
+}
+
+QRect BoxLayerWidget::outerRect() const {
+	return parentWidget()->rect().marginsRemoved(PhoneInsets());
 }
 
 int BoxLayerWidget::countRealHeight() const {

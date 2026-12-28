@@ -28,11 +28,11 @@
 #endif // Q_OS_WIN
 
 void style_InitFontsResource() {
-#ifdef Q_OS_MACOS // Use resources from the .app bundle on macOS.
+#ifdef Q_OS_DARWIN // Use resources from the .app bundle on macOS.
 
 	base::RegisterBundledResources(u"lib_ui.rcc"_q);
 
-#else // Q_OS_MACOS
+#else // Q_OS_DARWIN
 
 #ifndef LIB_UI_USE_PACKAGED_FONTS
 	Q_INIT_RESOURCE(fonts);
@@ -41,7 +41,7 @@ void style_InitFontsResource() {
 	Q_INIT_RESOURCE(win);
 #endif // Q_OS_WIN
 
-#endif // Q_OS_MACOS
+#endif // Q_OS_DARWIN
 }
 
 namespace style {
@@ -456,7 +456,12 @@ void StartFonts() {
 		u"Lucida Grande"_q,
 	};
 	QFont::insertSubstitutions(name, list);
-#endif // Q_OS_MACOS
+#elif defined Q_OS_IOS // Q_OS_WIN || Q_OS_MACOS
+	QFont::insertSubstitutions(name, {
+		u".AppleSystemUIFont"_q,
+		u"Helvetica Neue"_q,
+	});
+#endif // Q_OS_WIN || Q_OS_MACOS || Q_OS_IOS
 }
 
 void DestroyFonts() {

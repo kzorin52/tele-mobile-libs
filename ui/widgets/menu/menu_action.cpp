@@ -61,7 +61,7 @@ Action::Action(
 , _queuedCallback(callback
 	? std::make_shared<Fn<void()>>(std::move(callback))
 	: nullptr)
-, _st(st)
+, _st(parent->itemStyle(st))
 , _icon(icon)
 , _iconOver(iconOver)
 , _height(_st.itemPadding.top()

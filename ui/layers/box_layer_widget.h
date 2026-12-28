@@ -127,6 +127,7 @@ private:
 	[[nodiscard]] int buttonsTop() const;
 	[[nodiscard]] int contentTop() const;
 	[[nodiscard]] int countFullHeight() const;
+	[[nodiscard]] QRect outerRect() const;
 	[[nodiscard]] int countRealHeight() const;
 	[[nodiscard]] int withMinimalTopSkip(int top) const;
 	[[nodiscard]] QRect loadingRect() const;

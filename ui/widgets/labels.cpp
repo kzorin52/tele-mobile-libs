@@ -17,6 +17,7 @@
 #include "ui/inactive_press.h"
 #include "ui/painter.h"
 #include "ui/integration.h"
+#include "ui/ui_phone_mode.h"
 #include "ui/ui_utility.h"
 #include "base/qt/qt_common_adapters.h"
 #include "styles/style_layers.h"
@@ -670,6 +671,9 @@ void FlatLabel::contextMenuEvent(QContextMenuEvent *e) {
 }
 
 QTouchEvent *FlatLabel::checkTouchEvent(QEvent *e) {
+	if (PhoneMode()) {
+		return nullptr;
+	}
 	const auto type = e->type();
 	if (type == QEvent::TouchBegin
 		|| type == QEvent::TouchUpdate

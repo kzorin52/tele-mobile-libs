@@ -194,6 +194,8 @@ private:
 
 	using TriggeredSource = Menu::TriggeredSource;
 	void validateCompositingSupport();
+	[[nodiscard]] int countScrollHeight(int wanted) const;
+	[[nodiscard]] bool leavesTouchToMouse(not_null<QTouchEvent*> e) const;
 	void handleMenuResize();
 	void handleActivated(const Menu::CallbackData &data);
 	void handleTriggered(const Menu::CallbackData &data);

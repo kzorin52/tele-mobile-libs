@@ -636,7 +636,8 @@ void BlockParser::parseCurrentChar() {
 	const auto skip = [&] {
 		if (IsBad(_ch) || _ch.isLowSurrogate()) {
 			return true;
-		} else if (_ch.unicode() == 0xFE0F && Platform::IsMac()) {
+		} else if (_ch.unicode() == 0xFE0F
+			&& (Platform::IsMac() || Platform::IsIOS())) {
 			// Some sequences like 0x0E53 0xFE0F crash OS X harfbuzz text processing :(
 			return true;
 		} else if (isDiacritic) {

@@ -7,6 +7,7 @@
 #include "ui/widgets/tooltip.h"
 
 #include "ui/integration.h"
+#include "ui/ui_phone_mode.h"
 #include "ui/ui_utility.h"
 #include "ui/painter.h"
 #include "ui/platform/ui_platform_utility.h"
@@ -204,6 +205,9 @@ void Tooltip::hideEvent(QHideEvent *e) {
 }
 
 void Tooltip::Show(int32 delay, const AbstractTooltipShower *shower) {
+	if (PhoneMode()) {
+		return;
+	}
 	if (!TooltipInstance) {
 		new Tooltip();
 	}

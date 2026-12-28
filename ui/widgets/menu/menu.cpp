@@ -10,16 +10,37 @@
 #include "ui/widgets/menu/menu_item_base.h"
 #include "ui/widgets/menu/menu_separator.h"
 #include "ui/widgets/scroll_area.h"
+#include "ui/ui_phone_mode.h"
 #include "styles/style_widgets.h"
 
 #include <QtGui/QtEvents>
 #include <QtWidgets/QApplication>
 
 namespace Ui::Menu {
+namespace {
+
+[[nodiscard]] int StyledItemHeight(const style::Menu &st) {
+	return st.itemPadding.top()
+		+ st.itemStyle.font->height
+		+ st.itemPadding.bottom();
+}
+
+[[nodiscard]] style::Menu PhoneStyle(const style::Menu &st) {
+	auto result = st;
+	const auto add = std::max(
+		st::phoneMenuItemHeight - StyledItemHeight(st),
+		0);
+	const auto addTop = add / 2;
+	result.itemPadding += style::margins(0, addTop, 0, add - addTop);
+	result.itemIconPosition += QPoint(0, addTop);
+	return result;
+}
+
+} // namespace
 
 Menu::Menu(QWidget *parent, const style::Menu &st)
 : RpWidget(parent)
-, _st(st) {
+, _st(itemStyle(st)) {
 	init();
 }
 
@@ -45,7 +66,9 @@ void Menu::init() {
 	}, lifetime());
 
 	positionValue(
-	) | rpl::on_next([=] {
+	) | rpl::filter([] {
+		return !PhoneMode();
+	}) | rpl::on_next([=] {
 		handleMouseMove(QCursor::pos());
 	}, lifetime());
 }
@@ -119,7 +142,7 @@ not_null<ItemBase*> Menu::insertAction(
 			&& _lastSelectedByMouse
 			&& !findSelectedAction()
 			&& raw->isEnabled()) {
-			updateSelected(QCursor::pos());
+			updateSelectedUnderCursor();
 		}
 	}, raw->lifetime());
 
@@ -137,9 +160,51 @@ not_null<ItemBase*> Menu::insertAction(
 
 	resizeFromInner(recountWidth(), recountHeight());
 
-	updateSelected(QCursor::pos());
+	updateSelectedUnderCursor();
+	if (PhoneMode()) {
+		chooseByDrag(raw);
+	}
 
 	return raw;
+}
+
+const style::Menu &Menu::itemStyle(const style::Menu &st) {
+	if (!PhoneMode()
+		|| StyledItemHeight(st) >= st::phoneMenuItemHeight) {
+		return st;
+	}
+	const auto i = ranges::find(
+		_phoneStyles,
+		&st,
+		&decltype(_phoneStyles)::value_type::first);
+	if (i != end(_phoneStyles)) {
+		return *i->second;
+	}
+	return *_phoneStyles.emplace_back(
+		&st,
+		std::make_unique<style::Menu>(PhoneStyle(st))).second;
+}
+
+void Menu::chooseByDrag(not_null<ItemBase*> item) {
+	const auto raw = item.get();
+	raw->events() | rpl::on_next([=](not_null<QEvent*> e) {
+		const auto type = e->type();
+		if (type != QEvent::MouseMove && type != QEvent::MouseButtonRelease) {
+			return;
+		}
+		const auto mouse = static_cast<QMouseEvent*>(e.get());
+		if (raw->rect().contains(mouse->pos())) {
+			return;
+		} else if (type == QEvent::MouseMove) {
+			if (mouse->buttons() & Qt::LeftButton) {
+				handleMouseMove(mouse->globalPos());
+			}
+		} else if (const auto chosen = findSelectedAction()) {
+			if (chosen != raw) {
+				chosen->setClicked(TriggeredSource::Mouse);
+			}
+		}
+	}, raw->lifetime());
 }
 
 int Menu::recountWidth() const {
@@ -295,6 +360,12 @@ void Menu::setForceWidth(int forceWidth) {
 	resizeFromInner(_forceWidth, height());
 }
 
+void Menu::updateSelectedUnderCursor() {
+	if (!PhoneMode()) {
+		updateSelected(QCursor::pos());
+	}
+}
+
 void Menu::updateSelected(QPoint globalPosition) {
 	if (_mouseSelectionFrozen) {
 		return;
@@ -406,7 +477,8 @@ bool Menu::hasMouseMoved(const QPoint &globalPosition) const {
 	// determines if the mouse has moved (ie its initial position has
 	// changed by more than QApplication::startDragDistance()
 	// or if there were at least 6 mouse motions)
-	return _motions > 6
+	return PhoneMode()
+		|| _motions > 6
 		|| QApplication::startDragDistance()
 			< (_mousePopupPosition - globalPosition).manhattanLength();
 }

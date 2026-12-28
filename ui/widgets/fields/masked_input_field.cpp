@@ -13,6 +13,10 @@
 #include "styles/palette.h"
 #include "styles/style_widgets.h"
 
+#ifdef Q_OS_IOS
+#include "ui/platform/ios/ui_text_input_ios.h"
+#endif // Q_OS_IOS
+
 #include <QtWidgets/QCommonStyle>
 #include <QtWidgets/QApplication>
 #include <QtGui/QClipboard>
@@ -104,6 +108,10 @@ MaskedInputField::MaskedInputField(
 	startPlaceholderAnimation();
 	startBorderAnimation();
 	finishAnimating();
+
+#ifdef Q_OS_IOS
+	Platform::TrackTextInputPosition(this);
+#endif // Q_OS_IOS
 }
 
 void MaskedInputField::updatePalette() {

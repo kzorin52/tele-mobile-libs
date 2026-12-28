@@ -87,6 +87,8 @@ struct SystemTextReplaceResult {
 #include "ui/platform/win/ui_utility_win.h"
 #elif defined Q_OS_MACOS // Q_OS_WINRT || Q_OS_WIN
 #include "ui/platform/mac/ui_utility_mac.h"
-#else // Q_OS_WINRT || Q_OS_WIN || Q_OS_MACOS
+#elif defined Q_OS_IOS // Q_OS_WINRT || Q_OS_WIN || Q_OS_MACOS
+#include "ui/platform/ios/ui_utility_ios.h"
+#else // Q_OS_WINRT || Q_OS_WIN || Q_OS_MACOS || Q_OS_IOS
 #include "ui/platform/linux/ui_utility_linux.h"
-#endif // else for Q_OS_WINRT || Q_OS_WIN || Q_OS_MACOS
+#endif // else for Q_OS_WINRT || Q_OS_WIN || Q_OS_MACOS || Q_OS_IOS

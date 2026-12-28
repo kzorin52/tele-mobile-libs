@@ -141,6 +141,16 @@ PRIVATE
     ui/platform/mac/ui_window_title_mac.mm
     ui/platform/mac/ui_utility_mac.h
     ui/platform/mac/ui_utility_mac.mm
+    ui/platform/ios/ui_text_input_ios.h
+    ui/platform/ios/ui_text_input_ios.mm
+    ui/platform/ios/ui_utility_ios.h
+    ui/platform/ios/ui_utility_ios.mm
+    ui/platform/ios/ui_window_insets_ios.h
+    ui/platform/ios/ui_window_insets_ios.mm
+    ui/platform/ios/ui_window_ios.h
+    ui/platform/ios/ui_window_ios.mm
+    ui/platform/ios/ui_window_title_ios.h
+    ui/platform/ios/ui_window_title_ios.mm
     ui/platform/win/ui_window_shadow_win.cpp
     ui/platform/win/ui_window_shadow_win.h
     ui/platform/win/ui_window_title_win.cpp
@@ -345,9 +355,13 @@ PRIVATE
     ui/screen_reader_mode.h
     ui/ui_frame_requester.cpp
     ui/ui_frame_requester.h
+    ui/ui_phone_mode.cpp
+    ui/ui_phone_mode.h
     ui/ui_rpl_filter.h
     ui/ui_touch_forward.cpp
     ui/ui_touch_forward.h
+    ui/ui_touch_input.cpp
+    ui/ui_touch_input.h
     ui/ui_utility.cpp
     ui/ui_fixed.h
     ui/ui_utility.h

@@ -22,6 +22,9 @@ namespace {
 int DevicePixelRatioValue = 1;
 int ScaleValue = kScaleDefault;
 
+constexpr auto kPhoneMinWidth = 360;
+constexpr auto kPhoneScaleStep = 5;
+
 } // namespace
 
 int DevicePixelRatio() {
@@ -45,6 +48,17 @@ void SetScale(int scale) {
 int MaxScaleForRatio(int ratio) {
 	Expects(ratio > 0);
 
+	if constexpr (Platform::IsIOS()) {
+		if (const auto screen = QGuiApplication::primaryScreen()) {
+			const auto size = screen->size();
+			const auto side = std::min(size.width(), size.height());
+			const auto fits = (side * 100) / kPhoneMinWidth;
+			return std::clamp(
+				fits - (fits % kPhoneScaleStep),
+				kScaleMin + kPhoneScaleStep,
+				kScaleAlwaysAllowMax);
+		}
+	}
 	return std::max(kScaleMax / ratio, kScaleAlwaysAllowMax);
 }
 
@@ -61,7 +75,7 @@ int BaseDpi() {
 		return int(base::SafeRound((pair.first + pair.second) * 0.5));
 	}
 #endif // !DESKTOP_APP_DISABLE_PRIVATE_QT_API
-	return Platform::IsMac() ? 72 : 96;
+	return (Platform::IsMac() || Platform::IsIOS()) ? 72 : 96;
 }
 
 } // namespace style

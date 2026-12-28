@@ -34,6 +34,10 @@
 #include "styles/style_layers.h"
 #include "styles/palette.h"
 
+#ifdef Q_OS_IOS
+#include "ui/platform/ios/ui_window_insets_ios.h"
+#endif // Q_OS_IOS
+
 #include <QtGui/QWindow>
 #include <QtGui/QScreen>
 #include <QtWidgets/QApplication>
@@ -464,6 +468,18 @@ SeparatePanel::SeparatePanel(SeparatePanelArgs &&args)
 			createFullScreenButtons();
 		}
 	}, lifetime());
+
+#ifdef Q_OS_IOS
+	rpl::combine(
+		Platform::SafeAreaInsetsValue(this),
+		Platform::KeyboardHeightValue()
+	) | rpl::on_next([=](QMargins insets, int keyboard) {
+		_padding = insets;
+		_padding.setBottom(std::max(insets.bottom(), keyboard));
+		updateControlsGeometry();
+		update();
+	}, lifetime());
+#endif // Q_OS_IOS
 }
 
 SeparatePanel::~SeparatePanel() = default;
@@ -1403,6 +1419,16 @@ void SeparatePanel::initGeometry(QSize size) {
 		? parent->screen()
 		: QGuiApplication::primaryScreen();
 	const auto available = screen ? screen->availableGeometry() : QRect();
+#ifdef Q_OS_IOS
+	_useTransparency = false;
+	setAttribute(Qt::WA_OpaquePaintEvent);
+	if (const auto handle = parent ? parent->windowHandle() : nullptr) {
+		_padding = handle->safeAreaMargins();
+	}
+	setGeometry(available);
+	updateControlsGeometry();
+	return;
+#endif // Q_OS_IOS
 	const auto parentGeometry = (parent && parent->isVisible())
 		? parent->geometry()
 		: available;
@@ -1450,7 +1476,7 @@ void SeparatePanel::initGeometry(QSize size) {
 }
 
 void SeparatePanel::updateGeometry(QSize size) {
-	if (!_fullscreen.current()) {
+	if (!::Platform::IsIOS() && !_fullscreen.current()) {
 		size = QRect(QPoint(), size).marginsAdded(_padding).size();
 		if (_allowResize) {
 			setMinimumSize(size);
@@ -1509,6 +1535,14 @@ void SeparatePanel::paintEvent(QPaintEvent *e) {
 				QRect(QPoint(0, 0), _animationCache.size()));
 			return;
 		}
+	}
+	if (::Platform::IsIOS()) {
+		const auto bg = computeBgColors();
+		const auto bottom = height() - _padding.bottom();
+		p.fillRect(0, 0, width(), bottom, bg.title);
+		p.fillRect(0, bottom, width(), _padding.bottom(), bg.footer);
+		paintBodyBg(p, 0);
+		return;
 	}
 	if (_useTransparency && !_fullscreen.current()) {
 		paintShadowBorder(p);
@@ -1694,7 +1728,7 @@ void SeparatePanel::closeEvent(QCloseEvent *e) {
 }
 
 void SeparatePanel::mousePressEvent(QMouseEvent *e) {
-	if (_fullscreen.current()) {
+	if (::Platform::IsIOS() || _fullscreen.current()) {
 		return;
 	}
 	auto dragArea = myrtlrect(

@@ -11,6 +11,7 @@
 #include "ui/widgets/shadow.h"
 #include "ui/image/image_prepare.h"
 #include "ui/painter.h"
+#include "ui/ui_phone_mode.h"
 #include "ui/ui_utility.h"
 #include "ui/round_rect.h"
 #include "base/qt/qt_tab_key.h"
@@ -61,6 +62,7 @@ private:
 	void setLayerShown(bool shown);
 	void checkWasShown(bool wasShown);
 	void animationCallback();
+	void paintPhoneMainMenu(QPainter &p, int right);
 
 	QPixmap _bodyCache;
 	QPixmap _mainMenuCache;
@@ -180,7 +182,8 @@ void LayerStackWidget::BackgroundWidget::setMainMenuShown(bool shown) {
 			anim::easeOutCirc);
 	}
 	_mainMenuCacheWidth = (_mainMenuCache.width() / style::DevicePixelRatio())
-		- st::boxRoundShadow.extend.right();
+		- st::boxRoundShadow.extend.right()
+		+ PhoneInsets().left();
 	_mainMenuRight = _mainMenuShown ? _mainMenuCacheWidth : 0;
 	checkWasShown(wasShown);
 }
@@ -227,6 +230,30 @@ void LayerStackWidget::BackgroundWidget::setLayerBoxes(const QRect &specialLayer
 	_specialLayerBox = specialLayerBox;
 	_layerBox = layerBox;
 	update();
+}
+
+void LayerStackWidget::BackgroundWidget::paintPhoneMainMenu(
+		QPainter &p,
+		int right) {
+	const auto insets = PhoneInsets();
+	const auto bottom = height() - insets.bottom();
+	p.setOpacity(1.);
+	p.fillRect(myrtlrect(0, 0, right, insets.top()), st::mainMenuBg);
+	p.fillRect(
+		myrtlrect(0, bottom, right, insets.bottom()),
+		st::mainMenuBg);
+	if (!_mainMenuCache.isNull()) {
+		p.drawPixmap(
+			right + insets.left() - _mainMenuCacheWidth,
+			insets.top(),
+			_mainMenuCache);
+	}
+	p.fillRect(
+		0,
+		0,
+		std::min(insets.left(), right),
+		height(),
+		st::mainMenuBg);
 }
 
 void LayerStackWidget::BackgroundWidget::paintEvent(QPaintEvent *e) {
@@ -341,7 +368,11 @@ void LayerStackWidget::BackgroundWidget::paintEvent(QPaintEvent *e) {
 			width(),
 			_layerCache);
 	}
-	if (!_mainMenuCache.isNull() && mainMenuRight > 0) {
+	if (PhoneMode()) {
+		if (mainMenuRight > 0) {
+			paintPhoneMainMenu(p, mainMenuRight);
+		}
+	} else if (!_mainMenuCache.isNull() && mainMenuRight > 0) {
 		p.setOpacity(1.);
 		auto shownWidth = mainMenuRight + st::boxRoundShadow.extend.right();
 		auto sourceWidth = shownWidth * style::DevicePixelRatio();
@@ -379,6 +410,17 @@ LayerStackWidget::LayerStackWidget(QWidget *parent, ShowFactory showFactory)
 	setGeometry(parentWidget()->rect());
 	hide();
 	_background->setDoneCallback([this] { animationDone(); });
+
+	if (PhoneMode()) {
+		PhoneInsetsValue(
+		) | rpl::skip(1) | rpl::on_next([=] {
+			if (_mainMenu && _mainMenu->x() != PhoneInsets().left()) {
+				hideAll(anim::type::instant);
+			} else {
+				relayoutLayers();
+			}
+		}, lifetime());
+	}
 }
 
 void LayerWidget::setInnerFocus() {
@@ -730,6 +772,11 @@ void LayerStackWidget::resizeEvent(QResizeEvent *e) {
 	if (!weak) {
 		return;
 	}
+	relayoutLayers();
+}
+
+void LayerStackWidget::relayoutLayers() {
+	const auto weak = base::make_weak(this);
 	if (_specialLayer) {
 		_specialLayer->parentResized();
 		if (!weak) {
@@ -859,7 +906,7 @@ void LayerStackWidget::showMainMenu(
 	startAnimation([&] {
 		_mainMenu = std::move(layer);
 		initChildLayer(_mainMenu);
-		_mainMenu->moveToLeft(0, 0);
+		_mainMenu->moveToLeft(PhoneInsets().left(), PhoneInsets().top());
 	}, [&] {
 		clearLayers();
 		_specialLayer.destroy();

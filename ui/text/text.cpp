@@ -2423,7 +2423,7 @@ bool IsBad(QChar ch) {
 		|| (ch.unicode() >= 127 && ch.unicode() < 160 && ch.unicode() != 156)
 
 		// qt harfbuzz crash see https://github.com/telegramdesktop/tdesktop/issues/4551
-		|| (Platform::IsMac() && ch.unicode() == 6158);
+		|| ((Platform::IsMac() || Platform::IsIOS()) && ch.unicode() == 6158);
 }
 
 bool IsWordSeparator(QChar ch) {

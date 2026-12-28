@@ -10,6 +10,8 @@
 #include "ui/widgets/shadow.h"
 #include "ui/effects/panel_animation.h"
 #include "ui/image/image_prepare.h"
+#include "ui/ui_phone_mode.h"
+#include "ui/ui_touch_input.h"
 #include "ui/ui_utility.h"
 
 namespace Ui {
@@ -29,6 +31,16 @@ InnerDropdown::InnerDropdown(
 	}, lifetime());
 
 	hide();
+
+	if (PhoneMode()) {
+		CloseByOutsideTap(this, [=] {
+			if (!_autoHiding) {
+				return false;
+			}
+			hideAnimated();
+			return true;
+		});
+	}
 
 	shownValue(
 	) | rpl::filter([](bool shown) {
@@ -132,14 +144,14 @@ void InnerDropdown::paintEvent(QPaintEvent *e) {
 }
 
 void InnerDropdown::enterEventHook(QEnterEvent *e) {
-	if (_autoHiding) {
+	if (_autoHiding && !PhoneMode()) {
 		showAnimated(_origin);
 	}
 	return RpWidget::enterEventHook(e);
 }
 
 void InnerDropdown::leaveEventHook(QEvent *e) {
-	if (_autoHiding) {
+	if (_autoHiding && !PhoneMode()) {
 		if (_a_show.animating() || _a_opacity.animating()) {
 			hideAnimated();
 		} else {
@@ -165,7 +177,7 @@ void InnerDropdown::otherEnter() {
 }
 
 void InnerDropdown::otherLeave() {
-	if (_autoHiding) {
+	if (_autoHiding && !PhoneMode()) {
 		if (_a_show.animating() || _a_opacity.animating()) {
 			hideAnimated();
 		} else {
@@ -378,7 +390,9 @@ void InnerDropdown::showAnimationCallback() {
 }
 
 bool InnerDropdown::eventFilter(QObject *obj, QEvent *e) {
-	if (e->type() == QEvent::Enter) {
+	if (PhoneMode()) {
+		return false;
+	} else if (e->type() == QEvent::Enter) {
 		otherEnter();
 	} else if (e->type() == QEvent::Leave) {
 		otherLeave();

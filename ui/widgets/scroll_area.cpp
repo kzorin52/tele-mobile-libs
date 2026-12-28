@@ -8,6 +8,7 @@
 
 #include "ui/widgets/scroll_math.h"
 #include "ui/painter.h"
+#include "ui/ui_phone_mode.h"
 #include "ui/ui_utility.h"
 #include "base/qt/qt_common_adapters.h"
 #include "base/debug_log.h"
@@ -440,12 +441,27 @@ ScrollArea::ScrollArea(
 
 	if (_touchEnabled) {
 		viewport()->setAttribute(Qt::WA_AcceptTouchEvents);
-		_touchTimer.setCallback([=] { _touchRightButton = true; });
+		_touchTimer.setCallback([=] { touchHold(); });
 		_touchScrollTimer.setCallback([=] { touchScrollTimer(); });
 	}
 }
 
+void ScrollArea::touchHold() {
+	if (!PhoneMode()) {
+		_touchRightButton = true;
+		return;
+	}
+	const auto weak = base::make_weak(this);
+	if (SendTouchHold(this, _touchStart) && weak) {
+		_touchPress = false;
+	}
+}
+
 void ScrollArea::touchDeaccelerate(int32 elapsed) {
+	if (PhoneMode()) {
+		_touchSpeed = TouchDecelerated(_touchSpeed, elapsed);
+		return;
+	}
 	int32 x = _touchSpeed.x();
 	int32 y = _touchSpeed.y();
 	_touchSpeed.setX((x == 0)
@@ -531,12 +547,15 @@ int ScrollArea::scrollTop() const {
 
 void ScrollArea::touchScrollTimer() {
 	auto nowTime = crl::now();
-	if (_touchScrollState == TouchScrollState::Acceleration && _touchWaitingAcceleration && (nowTime - _touchAccelerationTime) > 40) {
+	if (_touchScrollState == TouchScrollState::Acceleration && _touchWaitingAcceleration && (nowTime - _touchAccelerationTime) > TouchCatchDelay()) {
 		_touchScrollState = TouchScrollState::Manual;
 		touchResetSpeed();
 	} else if (_touchScrollState == TouchScrollState::Auto || _touchScrollState == TouchScrollState::Acceleration) {
 		int32 elapsed = int32(nowTime - _touchTime);
 		QPoint delta = _touchSpeed * elapsed / 1000;
+		if (!TouchFlingStep(_touchSpeed, &elapsed, &delta)) {
+			return;
+		}
 		bool hasScrolled = touchScroll(delta);
 
 		if (_touchSpeed.isNull() || !hasScrolled) {
@@ -544,7 +563,7 @@ void ScrollArea::touchScrollTimer() {
 			_touchScroll = false;
 			_touchScrollTimer.cancel();
 		} else {
-			_touchTime = nowTime;
+			_touchTime += elapsed;
 		}
 		touchDeaccelerate(elapsed);
 	}
@@ -581,8 +600,9 @@ void ScrollArea::touchUpdateSpeed() {
 			} else {
 				// we average the speed to avoid strange effects with the last delta
 				if (!_touchSpeed.isNull()) {
-					_touchSpeed.setX(std::clamp((_touchSpeed.x() / 4) + (newSpeedX * 3 / 4), -kMaxScrollFlick, +kMaxScrollFlick));
-					_touchSpeed.setY(std::clamp((_touchSpeed.y() / 4) + (newSpeedY * 3 / 4), -kMaxScrollFlick, +kMaxScrollFlick));
+					const auto limit = TouchFlickLimit();
+					_touchSpeed.setX(std::clamp((_touchSpeed.x() / 4) + (newSpeedX * 3 / 4), -limit, +limit));
+					_touchSpeed.setY(std::clamp((_touchSpeed.y() / 4) + (newSpeedY * 3 / 4), -limit, +limit));
 				} else {
 					_touchSpeed = QPoint(newSpeedX, newSpeedY);
 				}
@@ -742,7 +762,8 @@ void ScrollArea::touchEvent(QTouchEvent *e) {
 			if (_touchScrollState == TouchScrollState::Manual) {
 				_touchScrollState = TouchScrollState::Auto;
 				_touchPrevPosValid = false;
-				_touchScrollTimer.callEach(15);
+				_touchSpeed = TouchReleaseSpeed(_touchSpeed, _touchSpeedTime);
+				_touchScrollTimer.start();
 				_touchTime = crl::now();
 			} else if (_touchScrollState == TouchScrollState::Auto) {
 				_touchScrollState = TouchScrollState::Manual;

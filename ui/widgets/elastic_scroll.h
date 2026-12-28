@@ -6,6 +6,7 @@
 //
 #pragma once
 
+#include "ui/ui_touch_input.h"
 #include "ui/widgets/scroll_area.h" // For helpers, like ScrollToRequest.
 #include "ui/effects/animations.h"
 #include "ui/widgets/smooth_wheel.h"
@@ -49,6 +50,7 @@ public:
 	[[nodiscard]] rpl::producer<int> visibleFromDragged() const;
 
 private:
+	void paintRounded(QPainter &p, QRect rect, float64 radius) const;
 	void paintEvent(QPaintEvent *e) override;
 	void mousePressEvent(QMouseEvent *e) override;
 	void mouseMoveEvent(QMouseEvent *e) override;
@@ -296,6 +298,7 @@ private:
 	object_ptr<QWidget> doTakeWidget();
 
 	bool filterOutTouchEvent(QEvent *e);
+	void touchHold();
 	void touchScrollTimer();
 	void touchScrollUpdated();
 	void sendWheelEvent(
@@ -345,7 +348,7 @@ private:
 	ScrollState _state;
 
 	base::Timer _touchTimer;
-	base::Timer _touchScrollTimer;
+	TouchFlingTimer _touchScrollTimer;
 	QPoint _touchStart;
 	QPoint _touchPreviousPosition;
 	QPoint _touchPosition;

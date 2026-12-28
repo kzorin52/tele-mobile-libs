@@ -9,6 +9,7 @@
 #include "ui/wrap/vertical_layout.h"
 #include "ui/wrap/padding_wrap.h"
 #include "ui/wrap/wrap.h"
+#include "ui/ui_phone_mode.h"
 #include "styles/style_layers.h"
 
 namespace Ui {
@@ -123,7 +124,7 @@ int GenericBox::rowsCount() const {
 }
 
 int GenericBox::width() const {
-	return _width ? _width : st::boxWidth;
+	return PhoneBoxWidth(_width ? _width : st::boxWidth);
 }
 
 not_null<Ui::VerticalLayout*> GenericBox::verticalLayout() {

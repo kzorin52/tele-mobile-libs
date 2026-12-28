@@ -7,6 +7,7 @@
 #include "ui/effects/animations.h"
 
 #include "base/invoke_queued.h"
+#include "ui/ui_touch_input.h"
 #include "ui/ui_utility.h"
 #include "styles/style_basic.h"
 
@@ -28,6 +29,9 @@ namespace {
 
 constexpr auto kAnimationTick = crl::time(1000) / st::universalDuration;
 constexpr auto kIgnoreUpdatesTimeout = crl::time(4);
+#ifdef Q_OS_IOS
+constexpr auto kFrameFallback = crl::time(100);
+#endif // Q_OS_IOS
 
 Manager *ManagerInstance = nullptr;
 bool ScheduleWithInvokeQueued = false;
@@ -104,7 +108,15 @@ Manager::Manager() {
 
 	crl::on_main_update_requests(
 	) | rpl::filter([=] {
-		return (_lastUpdateTime + kIgnoreUpdatesTimeout < crl::now());
+		if (_lastUpdateTime + kIgnoreUpdatesTimeout < crl::now()) {
+			return true;
+		}
+#ifdef Q_OS_IOS
+		if (!_active.empty()) {
+			RequestDisplayFrame();
+		}
+#endif // Q_OS_IOS
+		return false;
 	}) | rpl::on_next([=] {
 		update();
 	}, _lifetime);
@@ -241,6 +253,12 @@ void Manager::schedule() {
 			} else {
 				updateQueued();
 			}
+#ifdef Q_OS_IOS
+		} else {
+			_timerId = startTimer(kFrameFallback, Qt::PreciseTimer);
+			RequestDisplayFrame();
+		}
+#else // Q_OS_IOS
 		} else {
 			const auto next = _lastUpdateTime + kAnimationTick;
 			const auto now = crl::now();
@@ -250,6 +268,7 @@ void Manager::schedule() {
 				updateQueued();
 			}
 		}
+#endif // Q_OS_IOS
 	};
 	if (!ScheduleWithInvokeQueued) [[likely]] {
 		PostponeCall(delayedCallGuard(), callback);

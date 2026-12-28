@@ -35,7 +35,13 @@ constexpr auto kAutoPauseTimeout = crl::time(1000);
 
 [[nodiscard]] SpoilerMessDescriptor DefaultDescriptorText() {
 	const auto ratio = style::DevicePixelRatio();
+#ifdef Q_OS_IOS
+	const auto size = style::ConvertScale(64) * ratio;
+	const auto particles = 2250;
+#else // Q_OS_IOS
 	const auto size = style::ConvertScale(128) * ratio;
+	const auto particles = 9000;
+#endif // Q_OS_IOS
 	return {
 		.particleFadeInDuration = crl::time(200),
 		.particleShownDuration = crl::time(200),
@@ -45,7 +51,7 @@ constexpr auto kAutoPauseTimeout = crl::time(1000);
 		.particleSpeedMin = style::ConvertScaleExact(4.),
 		.particleSpeedMax = style::ConvertScaleExact(8.),
 		.particleSpritesCount = 5,
-		.particlesCount = 9000,
+		.particlesCount = particles,
 		.canvasSize = size,
 		.framesCount = kDefaultFramesCount,
 		.frameDuration = kDefaultFrameDuration,
@@ -885,6 +891,12 @@ bool SpoilerAnimation::repaint(crl::time now) {
 
 void PreloadTextSpoilerMask(rpl::lifetime &lifetime) {
 	lifetime.add(JoinDefaultSpoilerTasks);
+#ifdef Q_OS_IOS
+	const auto folder = DefaultMaskCacheFolder();
+	if (!folder.isEmpty() && QFile::exists(folder + "/text")) {
+		return;
+	}
+#endif // Q_OS_IOS
 	PrepareTextSpoilerMask();
 }
 

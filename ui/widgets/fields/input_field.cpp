@@ -29,6 +29,10 @@
 #include "styles/style_widgets.h"
 #include "styles/palette.h"
 
+#ifdef Q_OS_IOS
+#include "ui/platform/ios/ui_text_input_ios.h"
+#endif // Q_OS_IOS
+
 #include <QtCore/QtMath>
 #include <QtCore/QMimeData>
 #include <QtCore/QRegularExpression>
@@ -1958,6 +1962,9 @@ InputField::InputField(
 	Qt::WidgetShortcut) {
 #ifdef Q_OS_MACOS
 	_systemTextReplaces = std::make_unique<SystemTextReplaces>();
+#elif defined Q_OS_IOS // Q_OS_MACOS
+	Platform::TrackTextInputPosition(_inner.get());
+	Platform::SetupTextEditTouch(_inner.get());
 #endif
 	_inner->setDocument(CreateChild<InputDocument>(_inner.get(), _st));
 	_inner->setAcceptRichText(false);
@@ -4588,6 +4595,9 @@ bool InputField::ShouldSubmit(
 	const auto shift = modifiers.testFlag(Qt::ShiftModifier);
 	const auto ctrl = modifiers.testFlag(Qt::ControlModifier)
 		|| modifiers.testFlag(Qt::MetaModifier);
+	if (::Platform::IsIOS() && !ctrl) {
+		return false;
+	}
 	return (ctrl && shift)
 		|| (ctrl
 			&& settings != SubmitSettings::None
