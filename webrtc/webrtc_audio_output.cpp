@@ -11,17 +11,24 @@
 #include <api/task_queue/default_task_queue_factory.h>
 #include <modules/audio_device/include/audio_device_defines.h>
 #include <modules/audio_device/include/audio_device.h>
+#ifdef DESKTOP_APP_MOBILE
+#include <rtc_base/thread.h>
+#endif // DESKTOP_APP_MOBILE
 
 namespace Webrtc {
 
 class AudioOutput::Impl final : public webrtc::AudioTransport {
 public:
 	explicit Impl(Pull pull);
+	~Impl();
 
 	void setDeviceId(const DeviceResolvedId &deviceId);
 	void stop();
 
 private:
+	template <typename Callback>
+	void invoke(Callback &&callback);
+
 	int32_t NeedMorePlayData(
 		size_t nSamples,
 		size_t nBytesPerSample,
@@ -41,6 +48,9 @@ private:
 		int64_t *ntp_time_ms) override;
 
 	Pull _pull;
+#ifdef DESKTOP_APP_MOBILE
+	const std::unique_ptr<webrtc::Thread> _thread;
+#endif // DESKTOP_APP_MOBILE
 	std::unique_ptr<webrtc::TaskQueueFactory> _taskQueueFactory;
 	AudioDeviceModulePtr _adm;
 	Fn<void(DeviceResolvedId)> _setDeviceIdCallback;
@@ -49,37 +59,64 @@ private:
 
 AudioOutput::Impl::Impl(Pull pull)
 : _pull(std::move(pull))
+#ifdef DESKTOP_APP_MOBILE
+, _thread(webrtc::Thread::Create())
+#endif // DESKTOP_APP_MOBILE
 , _taskQueueFactory(webrtc::CreateDefaultTaskQueueFactory()) {
-	_adm = CreateAudioDeviceModule(
-		_taskQueueFactory.get(),
-		[=](Fn<void(DeviceResolvedId)> setDeviceIdCallback) {
-			_setDeviceIdCallback = std::move(setDeviceIdCallback);
-		});
-	if (_adm) {
-		_adm->RegisterAudioCallback(this);
-	}
+#ifdef DESKTOP_APP_MOBILE
+	_thread->SetName("AudioOutput", nullptr);
+	_thread->Start();
+#endif // DESKTOP_APP_MOBILE
+	invoke([&] {
+		_adm = CreateAudioDeviceModule(
+			_taskQueueFactory.get(),
+			[=](Fn<void(DeviceResolvedId)> setDeviceIdCallback) {
+				_setDeviceIdCallback = std::move(setDeviceIdCallback);
+			},
+			false);
+		if (_adm) {
+			_adm->RegisterAudioCallback(this);
+		}
+	});
+}
+
+AudioOutput::Impl::~Impl() {
+	stop();
+}
+
+template <typename Callback>
+void AudioOutput::Impl::invoke(Callback &&callback) {
+#ifdef DESKTOP_APP_MOBILE
+	_thread->BlockingCall(std::forward<Callback>(callback));
+#else // DESKTOP_APP_MOBILE
+	callback();
+#endif // DESKTOP_APP_MOBILE
 }
 
 void AudioOutput::Impl::setDeviceId(const DeviceResolvedId &deviceId) {
 	if (!_adm) {
 		return;
 	}
-	_setDeviceIdCallback(deviceId);
-	if (_adm->Playing()) {
-		_adm->SetPlayoutDevice(0);
-	} else if (_adm->InitPlayout() == 0) {
-		_adm->StartPlayout();
-	}
+	invoke([&] {
+		_setDeviceIdCallback(deviceId);
+		if (_adm->Playing()) {
+			_adm->SetPlayoutDevice(0);
+		} else if (_adm->InitPlayout() == 0) {
+			_adm->StartPlayout();
+		}
+	});
 }
 
 void AudioOutput::Impl::stop() {
 	if (!_adm) {
 		return;
 	}
-	_adm->StopPlayout();
-	_adm->RegisterAudioCallback(nullptr);
-	_adm->Terminate();
-	_adm = nullptr;
+	invoke([&] {
+		_adm->StopPlayout();
+		_adm->RegisterAudioCallback(nullptr);
+		_adm->Terminate();
+		_adm = nullptr;
+	});
 }
 
 int32_t AudioOutput::Impl::NeedMorePlayData(

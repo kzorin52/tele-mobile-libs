@@ -6,6 +6,11 @@
 //
 #include "webrtc/webrtc_system_audio_capture.h"
 
+#ifdef DESKTOP_APP_MOBILE
+#undef WEBRTC_LINUX
+#undef WEBRTC_MAC
+#endif // DESKTOP_APP_MOBILE
+
 #ifdef WEBRTC_LINUX
 #include "webrtc/platform/linux/webrtc_system_audio_capture_linux.h"
 #elif defined WEBRTC_MAC // WEBRTC_LINUX

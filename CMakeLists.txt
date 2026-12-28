@@ -36,9 +36,7 @@ PRIVATE
     webrtc/details/webrtc_openal_adm.cpp
     webrtc/details/webrtc_openal_adm.h
 
-    webrtc/platform/ios/webrtc_environment_ios.cpp
-    webrtc/platform/ios/webrtc_environment_ios.h
-    webrtc/platform/ios/webrtc_no_calls_ios.cpp
+    webrtc/platform/ios/webrtc_phone_ios.mm
     webrtc/platform/linux/webrtc_environment_linux.cpp
     webrtc/platform/linux/webrtc_environment_linux.h
     webrtc/platform/linux/webrtc_loopback_adm_linux.cpp
@@ -53,24 +51,24 @@ PRIVATE
     webrtc/platform/mac/webrtc_loopback_adm_mac.mm
     webrtc/platform/mac/webrtc_system_audio_capture_mac.h
     webrtc/platform/mac/webrtc_system_audio_capture_mac.mm
+    webrtc/platform/mobile/webrtc_environment_mobile.cpp
+    webrtc/platform/mobile/webrtc_environment_mobile.h
     webrtc/platform/win/webrtc_environment_win.cpp
     webrtc/platform/win/webrtc_environment_win.h
     webrtc/platform/win/webrtc_loopback_adm_win.cpp
     webrtc/platform/win/webrtc_loopback_adm_win.h
+    webrtc/platform/webrtc_platform_call_audio.h
     webrtc/platform/webrtc_platform_environment.h
+    webrtc/platform/webrtc_platform_phone.h
 
     webrtc/webrtc_pch.h
 )
 
-if (DESKTOP_APP_IOS)
+if (DESKTOP_APP_MOBILE)
     remove_target_sources(lib_webrtc ${src_loc}
-        webrtc/webrtc_audio_input_tester.cpp
-        webrtc/webrtc_audio_output.cpp
-        webrtc/webrtc_create_adm.cpp
-        webrtc/webrtc_video_track.cpp
+        webrtc/details/webrtc_openal_adm.cpp
         webrtc/details/webrtc_environment_openal.cpp
         webrtc/details/webrtc_environment_video_capture.cpp
-        webrtc/details/webrtc_openal_adm.cpp
     )
 elseif (WIN32)
     target_compile_definitions(lib_webrtc
@@ -104,7 +102,9 @@ PRIVATE
     desktop-app::external_webrtc
 )
 
-if (APPLE AND NOT DESKTOP_APP_IOS)
+if (DESKTOP_APP_IOS)
+    target_link_frameworks(lib_webrtc PUBLIC AVFoundation ReplayKit)
+elseif (APPLE)
     target_link_libraries(lib_webrtc
     PRIVATE
         "-weak_framework ScreenCaptureKit"

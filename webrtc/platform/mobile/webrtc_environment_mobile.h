@@ -10,7 +10,7 @@
 
 namespace Webrtc::Platform {
 
-class EnvironmentIos final : public Environment {
+class EnvironmentMobile final : public Environment {
 public:
 	QString defaultId(DeviceType type) override;
 	DeviceInfo device(DeviceType type, const QString &id) override;

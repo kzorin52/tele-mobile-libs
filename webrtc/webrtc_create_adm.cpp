@@ -6,10 +6,20 @@
 //
 #include "webrtc/webrtc_create_adm.h"
 
+#ifdef DESKTOP_APP_MOBILE
+#include "webrtc/webrtc_device_common.h"
+#include "webrtc/platform/webrtc_platform_call_audio.h"
+#else // DESKTOP_APP_MOBILE
 #include "webrtc/details/webrtc_openal_adm.h"
+#endif // DESKTOP_APP_MOBILE
 
 #include <api/make_ref_counted.h>
 #include <modules/audio_device/include/audio_device_factory.h>
+
+#ifdef DESKTOP_APP_MOBILE
+#undef WEBRTC_LINUX
+#undef WEBRTC_MAC
+#endif // DESKTOP_APP_MOBILE
 
 #ifdef WEBRTC_WIN
 #include "webrtc/platform/win/webrtc_loopback_adm_win.h"
@@ -23,7 +33,13 @@ namespace Webrtc {
 
 AudioDeviceModulePtr CreateAudioDeviceModule(
 		webrtc::TaskQueueFactory *factory,
-		Fn<void(Fn<void(DeviceResolvedId)>)> saveSetDeviceIdCallback) {
+		Fn<void(Fn<void(DeviceResolvedId)>)> saveSetDeviceIdCallback,
+		bool recording) {
+#ifdef DESKTOP_APP_MOBILE
+	saveSetDeviceIdCallback([](DeviceResolvedId) {});
+	auto result = Platform::CreateCallAudioDeviceModule(recording);
+	return (result && result->Init() == 0) ? result : nullptr;
+#else // DESKTOP_APP_MOBILE
 	auto result = webrtc::make_ref_counted<details::AudioDeviceOpenAL>(
 		factory);
 	if (!result || result->Init() != 0) {
@@ -31,13 +47,18 @@ AudioDeviceModulePtr CreateAudioDeviceModule(
 	}
 	saveSetDeviceIdCallback(result->setDeviceIdCallback());
 	return result;
+#endif // DESKTOP_APP_MOBILE
 }
 
 auto AudioDeviceModuleCreator(
-	Fn<void(Fn<void(DeviceResolvedId)>)> saveSetDeviceIdCallback)
+	Fn<void(Fn<void(DeviceResolvedId)>)> saveSetDeviceIdCallback,
+	bool recording)
 -> std::function<AudioDeviceModulePtr(webrtc::TaskQueueFactory*)> {
 	return [=](webrtc::TaskQueueFactory *factory) {
-		return CreateAudioDeviceModule(factory, saveSetDeviceIdCallback);
+		return CreateAudioDeviceModule(
+			factory,
+			saveSetDeviceIdCallback,
+			recording);
 	};
 }
 
@@ -67,7 +88,11 @@ AudioDeviceModulePtr CreateLoopbackAudioDeviceModule(
 
 auto LoopbackAudioDeviceModuleCreator()
 -> std::function<AudioDeviceModulePtr(webrtc::TaskQueueFactory*)> {
+#ifdef DESKTOP_APP_MOBILE
+	return nullptr;
+#else // DESKTOP_APP_MOBILE
 	return CreateLoopbackAudioDeviceModule;
+#endif // DESKTOP_APP_MOBILE
 }
 
 bool LoopbackAudioCaptureSupported() {

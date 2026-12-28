@@ -22,10 +22,12 @@ struct DeviceResolvedId;
 using AudioDeviceModulePtr = webrtc::scoped_refptr<webrtc::AudioDeviceModule>;
 AudioDeviceModulePtr CreateAudioDeviceModule(
 	webrtc::TaskQueueFactory* factory,
-	Fn<void(Fn<void(DeviceResolvedId)>)> saveSetDeviceIdCallback);
+	Fn<void(Fn<void(DeviceResolvedId)>)> saveSetDeviceIdCallback,
+	bool recording = true);
 
 auto AudioDeviceModuleCreator(
-	Fn<void(Fn<void(DeviceResolvedId)>)> saveSetDeviceIdCallback)
+	Fn<void(Fn<void(DeviceResolvedId)>)> saveSetDeviceIdCallback,
+	bool recording = true)
 -> std::function<AudioDeviceModulePtr(webrtc::TaskQueueFactory*)>;
 
 AudioDeviceModulePtr CreateLoopbackAudioDeviceModule(
