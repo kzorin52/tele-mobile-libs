@@ -57,9 +57,6 @@ void SingleInstance::start(
 		Fn<void()> primary,
 		Fn<void()> secondary,
 		Fn<void()> fail) {
-#ifdef Q_OS_IOS
-	primary();
-#else // Q_OS_IOS
 	const auto handleError = [=](QLocalSocket::LocalSocketError error) {
 		clearSocket();
 		QObject::connect(
@@ -83,7 +80,6 @@ void SingleInstance::start(
 	_lockFile.setFileName(path + "_single_instance.tmp");
 	_name = NameForPath(uniqueApplicationName, path);
 	_socket.connectToServer(_name);
-#endif // Q_OS_IOS
 }
 
 SingleInstance::~SingleInstance() {

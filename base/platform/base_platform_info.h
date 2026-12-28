@@ -62,7 +62,9 @@ enum class OutdateReason {
 [[nodiscard]] bool IsMac26_0OrGreater();
 [[nodiscard]] bool MetalSupported();
 
+[[nodiscard]] constexpr bool IsMobile();
 [[nodiscard]] constexpr bool IsIOS();
+[[nodiscard]] constexpr bool IsAndroid();
 
 [[nodiscard]] constexpr bool IsLinux();
 [[nodiscard]] bool IsX11();
@@ -84,6 +86,8 @@ void Finish();
 #include "base/platform/mac/base_info_mac.h"
 #elif defined Q_OS_IOS // Q_OS_WIN || Q_OS_MACOS
 #include "base/platform/ios/base_info_ios.h"
-#else // Q_OS_WIN || Q_OS_MACOS || Q_OS_IOS
+#elif defined Q_OS_ANDROID // Q_OS_WIN || Q_OS_MACOS || Q_OS_IOS
+#include "base/platform/android/base_info_android.h"
+#else // Q_OS_WIN || Q_OS_MACOS || Q_OS_IOS || Q_OS_ANDROID
 #include "base/platform/linux/base_info_linux.h"
-#endif // else for Q_OS_WIN || Q_OS_MACOS || Q_OS_IOS
+#endif // else for Q_OS_WIN || Q_OS_MACOS || Q_OS_IOS || Q_OS_ANDROID

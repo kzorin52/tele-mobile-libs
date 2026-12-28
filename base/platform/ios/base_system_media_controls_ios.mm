@@ -6,7 +6,6 @@
 //
 #include "base/platform/base_platform_system_media_controls.h"
 
-#include "base/integration.h"
 #include "base/platform/ios/base_utilities_ios.h"
 
 #include <MediaPlayer/MediaPlayer.h>
@@ -79,7 +78,7 @@ void SystemMediaControls::Private::subscribe(
 		MPRemoteCommand *command,
 		Command request) {
 	subscribe(command, ^(MPRemoteCommandEvent *) {
-		Integration::Instance().enterFromEventLoop([&] {
+		crl::on_main([=] {
 			commandRequests.fire_copy(request);
 		});
 		return MPRemoteCommandHandlerStatusSuccess;
@@ -105,7 +104,7 @@ void SystemMediaControls::Private::subscribe() {
 		^(MPRemoteCommandEvent *event) {
 			const auto position = static_cast<
 				MPChangePlaybackPositionCommandEvent*>(event).positionTime;
-			Integration::Instance().enterFromEventLoop([&] {
+			crl::on_main([=] {
 				seekRequests.fire_copy(position);
 			});
 			return MPRemoteCommandHandlerStatusSuccess;

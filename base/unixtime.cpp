@@ -78,7 +78,11 @@ MsgIdManager GlobalMsgIdManager;
 	return mach_continuous_time();
 #else // Q_OS_MACOS || Q_OS_WIN
 	timespec ts;
+#ifdef Q_OS_ANDROID
+	clock_gettime(CLOCK_BOOTTIME, &ts);
+#else // Q_OS_ANDROID
 	clock_gettime(CLOCK_MONOTONIC, &ts);
+#endif // Q_OS_ANDROID
 	return 1000000000 * uint64(ts.tv_sec) + uint64(ts.tv_nsec);
 #endif // Q_OS_MACOS || Q_OS_WIN
 }

@@ -19,12 +19,9 @@ nice_target_sources(lib_base ${src_loc}
 PRIVATE
     base/platform/ios/base_battery_saving_ios.mm
     base/platform/ios/base_file_utilities_ios.mm
-    base/platform/ios/base_global_shortcuts_ios.mm
     base/platform/ios/base_haptic_ios.mm
     base/platform/ios/base_info_ios.h
     base/platform/ios/base_info_ios.mm
-    base/platform/ios/base_last_input_ios.mm
-    base/platform/ios/base_layout_switch_ios.mm
     base/platform/ios/base_network_reachability_ios.mm
     base/platform/ios/base_power_save_blocker_ios.mm
     base/platform/ios/base_process_ios.mm
@@ -42,6 +39,11 @@ PRIVATE
     base/platform/linux/base_global_shortcuts_linux.h
     base/platform/linux/base_haptic_linux.cpp
     base/platform/linux/base_haptic_linux.h
+    base/platform/android/base_info_android.h
+    base/platform/mobile/base_global_shortcuts_mobile.cpp
+    base/platform/mobile/base_info_mobile.h
+    base/platform/mobile/base_last_input_mobile.cpp
+    base/platform/mobile/base_layout_switch_mobile.cpp
     base/platform/linux/base_info_linux.cpp
     base/platform/linux/base_info_linux.h
     base/platform/linux/base_last_input_linux.cpp

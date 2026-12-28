@@ -6,42 +6,11 @@
 //
 #pragma once
 
-#include "base/platform/base_platform_info.h"
+#include "base/platform/mobile/base_info_mobile.h"
 
 namespace Platform {
 
-inline OutdateReason WhySystemBecomesOutdated() {
-	return OutdateReason::IsOld;
-}
-
-inline constexpr bool IsIOS() {
-	return true;
-}
-
-inline constexpr bool IsWindows() { return false; }
-inline constexpr bool IsWindows32Bit() { return false; }
-inline constexpr bool IsWindows64Bit() { return false; }
-inline constexpr bool IsWindowsARM64() { return false; }
-inline constexpr bool IsWindowsStoreBuild() { return false; }
-inline bool IsWindows7OrGreater() { return false; }
-inline bool IsWindows8OrGreater() { return false; }
-inline bool IsWindows8Point1OrGreater() { return false; }
-inline bool IsWindows10OrGreater() { return false; }
-inline bool IsWindows11OrGreater() { return false; }
-inline constexpr bool IsMac() { return false; }
-inline constexpr bool IsMacStoreBuild() { return false; }
-inline bool IsMac10_12OrGreater() { return false; }
-inline bool IsMac10_13OrGreater() { return false; }
-inline bool IsMac10_14OrGreater() { return false; }
-inline bool IsMac10_15OrGreater() { return false; }
-inline bool IsMac11_0OrGreater() { return false; }
-inline bool IsMac26_0OrGreater() { return false; }
-inline constexpr bool IsLinux() { return false; }
-inline bool IsX11() { return false; }
-inline bool IsWayland() { return false; }
-inline bool IsXwayland() { return false; }
-inline QString GetLibcName() { return QString(); }
-inline QString GetLibcVersion() { return QString(); }
-inline QString GetWindowManager() { return QString(); }
+inline constexpr bool IsIOS() { return true; }
+inline constexpr bool IsAndroid() { return false; }
 
 } // namespace Platform
