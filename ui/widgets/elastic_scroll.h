@@ -6,7 +6,7 @@
 //
 #pragma once
 
-#include "ui/ui_touch_input.h"
+#include "ui/ui_touch_area.h"
 #include "ui/widgets/scroll_area.h" // For helpers, like ScrollToRequest.
 #include "ui/effects/animations.h"
 #include "ui/widgets/smooth_wheel.h"
@@ -201,6 +201,11 @@ public:
 	void touchScrollRelease();
 	void touchScrollFinish(bool cancelled = false);
 
+	[[nodiscard]] TouchRange touchRange() const;
+	[[nodiscard]] int touchPosition() const;
+	bool touchScrollTo(int position);
+	void touchMotion(TouchMotion motion);
+
 	enum class OverscrollType : uchar {
 		None,
 		Virtual,
@@ -284,6 +289,7 @@ private:
 		WheelSource source = WheelSource::Wheel);
 	bool requestBottomContent(int delta);
 	void handleTouchEvent(QTouchEvent *e);
+	bool offerTouchWheel(Qt::ScrollPhase phase, int delta);
 
 	void updateState();
 	void setState(ScrollState state);
@@ -298,7 +304,6 @@ private:
 	object_ptr<QWidget> doTakeWidget();
 
 	bool filterOutTouchEvent(QEvent *e);
-	void touchHold();
 	void touchScrollTimer();
 	void touchScrollUpdated();
 	void sendWheelEvent(
@@ -336,7 +341,6 @@ private:
 		int delta,
 		crl::time timestamp);
 	void overscrollSpringStart(int side);
-	[[nodiscard]] float64 overscrollSpringPush() const;
 	void overscrollSpringUpdate();
 	void updateBarState();
 	void overscrollSpringFinish();
@@ -350,7 +354,9 @@ private:
 	ScrollState _state;
 
 	base::Timer _touchTimer;
-	TouchFlingTimer _touchScrollTimer;
+	base::Timer _touchScrollTimer;
+	std::unique_ptr<TouchArea> _touchArea;
+	TouchMotion _touchMotion = TouchMotion::None;
 	QPoint _touchStart;
 	QPoint _touchPreviousPosition;
 	QPoint _touchPosition;

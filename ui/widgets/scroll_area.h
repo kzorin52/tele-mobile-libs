@@ -6,7 +6,7 @@
 //
 #pragma once
 
-#include "ui/ui_touch_input.h"
+#include "ui/ui_touch_area.h"
 #include "ui/rp_widget.h"
 #include "ui/ui_utility.h"
 #include "ui/effects/animations.h"
@@ -232,10 +232,13 @@ private:
 	object_ptr<QWidget> doTakeWidget();
 
 	bool filterOutTouchEvent(QEvent *e);
-	void touchHold();
 	void touchScrollTimer();
 	bool touchScroll(const QPoint &delta);
 	void touchScrollUpdated(const QPoint &screenPos);
+
+	[[nodiscard]] TouchRange touchRange(Qt::Orientation axis) const;
+	[[nodiscard]] int touchPosition(Qt::Orientation axis) const;
+	bool touchScrollTo(Qt::Orientation axis, int position);
 
 	void touchResetSpeed();
 	void touchUpdateSpeed();
@@ -264,7 +267,9 @@ private:
 	crl::time _touchSpeedTime = 0;
 	crl::time _touchAccelerationTime = 0;
 	crl::time _touchTime = 0;
-	TouchFlingTimer _touchScrollTimer;
+	base::Timer _touchScrollTimer;
+	std::unique_ptr<TouchArea> _touchArea;
+	QPoint _touchOverscroll;
 
 	Fn<bool(not_null<QWheelEvent*>)> _customWheelProcess;
 	SmoothWheel _smoothWheel;

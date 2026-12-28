@@ -441,27 +441,12 @@ ScrollArea::ScrollArea(
 
 	if (_touchEnabled) {
 		viewport()->setAttribute(Qt::WA_AcceptTouchEvents);
-		_touchTimer.setCallback([=] { touchHold(); });
+		_touchTimer.setCallback([=] { _touchRightButton = true; });
 		_touchScrollTimer.setCallback([=] { touchScrollTimer(); });
 	}
 }
 
-void ScrollArea::touchHold() {
-	if (!PhoneMode()) {
-		_touchRightButton = true;
-		return;
-	}
-	const auto weak = base::make_weak(this);
-	if (SendTouchHold(this, _touchStart) && weak) {
-		_touchPress = false;
-	}
-}
-
 void ScrollArea::touchDeaccelerate(int32 elapsed) {
-	if (PhoneMode()) {
-		_touchSpeed = TouchDecelerated(_touchSpeed, elapsed);
-		return;
-	}
 	int32 x = _touchSpeed.x();
 	int32 y = _touchSpeed.y();
 	_touchSpeed.setX((x == 0)
@@ -484,6 +469,16 @@ void ScrollArea::scrolled() {
 	bool em = false;
 	int horizontalValue = horizontalScrollBar()->value();
 	int verticalValue = verticalScrollBar()->value();
+	const auto released = [](int stretch, int value, int max) {
+		return ((stretch < 0) && (value > 0))
+			|| ((stretch > 0) && (value < max));
+	};
+	if (released(_touchOverscroll.y(), verticalValue, scrollTopMax())) {
+		_touchOverscroll.setY(0);
+	}
+	if (released(_touchOverscroll.x(), horizontalValue, scrollLeftMax())) {
+		_touchOverscroll.setX(0);
+	}
 	if (_horizontalValue != horizontalValue) {
 		if (_disabled) {
 			horizontalScrollBar()->setValue(_horizontalValue);
@@ -547,15 +542,12 @@ int ScrollArea::scrollTop() const {
 
 void ScrollArea::touchScrollTimer() {
 	auto nowTime = crl::now();
-	if (_touchScrollState == TouchScrollState::Acceleration && _touchWaitingAcceleration && (nowTime - _touchAccelerationTime) > TouchCatchDelay()) {
+	if (_touchScrollState == TouchScrollState::Acceleration && _touchWaitingAcceleration && (nowTime - _touchAccelerationTime) > 40) {
 		_touchScrollState = TouchScrollState::Manual;
 		touchResetSpeed();
 	} else if (_touchScrollState == TouchScrollState::Auto || _touchScrollState == TouchScrollState::Acceleration) {
 		int32 elapsed = int32(nowTime - _touchTime);
 		QPoint delta = _touchSpeed * elapsed / 1000;
-		if (!TouchFlingStep(_touchSpeed, &elapsed, &delta)) {
-			return;
-		}
 		bool hasScrolled = touchScroll(delta);
 
 		if (_touchSpeed.isNull() || !hasScrolled) {
@@ -563,11 +555,9 @@ void ScrollArea::touchScrollTimer() {
 			_touchScroll = false;
 			_touchScrollTimer.cancel();
 		} else {
-			_touchTime += elapsed;
+			_touchTime = nowTime;
 		}
 		touchDeaccelerate(elapsed);
-	} else {
-		_touchScrollTimer.cancel();
 	}
 }
 
@@ -602,9 +592,8 @@ void ScrollArea::touchUpdateSpeed() {
 			} else {
 				// we average the speed to avoid strange effects with the last delta
 				if (!_touchSpeed.isNull()) {
-					const auto limit = TouchFlickLimit();
-					_touchSpeed.setX(std::clamp((_touchSpeed.x() / 4) + (newSpeedX * 3 / 4), -limit, +limit));
-					_touchSpeed.setY(std::clamp((_touchSpeed.y() / 4) + (newSpeedY * 3 / 4), -limit, +limit));
+					_touchSpeed.setX(std::clamp((_touchSpeed.x() / 4) + (newSpeedX * 3 / 4), -kMaxScrollFlick, +kMaxScrollFlick));
+					_touchSpeed.setY(std::clamp((_touchSpeed.y() / 4) + (newSpeedY * 3 / 4), -kMaxScrollFlick, +kMaxScrollFlick));
 				} else {
 					_touchSpeed = QPoint(newSpeedX, newSpeedY);
 				}
@@ -710,6 +699,22 @@ bool ScrollArea::filterOutTouchEvent(QEvent *e) {
 }
 
 void ScrollArea::touchEvent(QTouchEvent *e) {
+	if (PhoneMode()) {
+		if (!_touchArea) {
+			_touchArea = std::make_unique<TouchArea>(this, TouchScrollerHost{
+				.range = [=](Qt::Orientation axis) { return touchRange(axis); },
+				.position = [=](Qt::Orientation axis) {
+					return touchPosition(axis);
+				},
+				.scroll = [=](Qt::Orientation axis, int position) {
+					return touchScrollTo(axis, position);
+				},
+				.motion = [](Qt::Orientation, TouchMotion) {},
+			}, [=](bool pressing) { _touchMaybePressing = pressing; });
+		}
+		_touchArea->handle(e);
+		return;
+	}
 	if (!e->touchPoints().isEmpty()) {
 		_touchPrevPos = _touchPos;
 		_touchPos = e->touchPoints().cbegin()->screenPos().toPoint();
@@ -764,8 +769,7 @@ void ScrollArea::touchEvent(QTouchEvent *e) {
 			if (_touchScrollState == TouchScrollState::Manual) {
 				_touchScrollState = TouchScrollState::Auto;
 				_touchPrevPosValid = false;
-				_touchSpeed = TouchReleaseSpeed(_touchSpeed, _touchSpeedTime);
-				_touchScrollTimer.start();
+				_touchScrollTimer.callEach(15);
 				_touchTime = crl::now();
 			} else if (_touchScrollState == TouchScrollState::Auto) {
 				_touchScrollState = TouchScrollState::Manual;
@@ -814,6 +818,55 @@ void ScrollArea::touchScrollUpdated(const QPoint &screenPos) {
 	_touchPos = screenPos;
 	touchScroll(_touchPos - _touchPrevPos);
 	touchUpdateSpeed();
+}
+
+TouchRange ScrollArea::touchRange(Qt::Orientation axis) const {
+	const auto vertical = (axis == Qt::Vertical);
+	const auto max = vertical ? scrollTopMax() : scrollLeftMax();
+	return {
+		.freeTill = float64(max),
+		.restTill = float64(max),
+		.viewport = float64(vertical ? height() : width()),
+		.bandFrom = (max > 0),
+		.bandTill = (max > 0),
+	};
+}
+
+int ScrollArea::touchPosition(Qt::Orientation axis) const {
+	return (axis == Qt::Vertical)
+		? (_verticalValue + _touchOverscroll.y())
+		: (_horizontalValue + _touchOverscroll.x());
+}
+
+bool ScrollArea::touchScrollTo(Qt::Orientation axis, int position) {
+	if (_disabled) {
+		return false;
+	}
+	const auto vertical = (axis == Qt::Vertical);
+	const auto max = vertical ? scrollTopMax() : scrollLeftMax();
+	const auto value = std::clamp(position, 0, max);
+	const auto was = std::exchange(
+		_touchOverscroll,
+		vertical ? QPoint(0, position - value) : QPoint(position - value, 0));
+	const auto weak = base::make_weak(this);
+	if (vertical) {
+		scrollToY(value);
+	} else {
+		horizontalScrollBar()->setValue(value);
+	}
+	const auto inner = weak ? widget() : nullptr;
+	if (!inner || (_touchOverscroll.isNull() && was.isNull())) {
+		return true;
+	} else if (vertical) {
+		inner->move(inner->x(), -position);
+	} else {
+		inner->move(
+			((layoutDirection() == Qt::RightToLeft)
+				? (viewport()->width() - inner->width() + position)
+				: -position),
+			inner->y());
+	}
+	return true;
 }
 
 void ScrollArea::disableScroll(bool dis) {
@@ -953,6 +1006,10 @@ void ScrollArea::scrollToY(int toTop, int toBottom) {
 }
 
 void ScrollArea::doSetOwnedWidget(object_ptr<QWidget> w) {
+	if (base::take(_touchArea)) {
+		_touchMaybePressing = false;
+		_touchOverscroll = QPoint();
+	}
 	if (widget() && _touchEnabled) {
 		widget()->removeEventFilter(this);
 		if (!_widgetAcceptsTouch) widget()->setAttribute(Qt::WA_AcceptTouchEvents, false);

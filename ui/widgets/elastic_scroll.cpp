@@ -22,6 +22,7 @@ namespace {
 
 constexpr auto kOverscrollFromThreshold = -(1 << 30);
 constexpr auto kOverscrollTillThreshold = (1 << 30);
+constexpr auto kTouchOverscrollMultiplier = 2;
 
 // Rubber-band physics matching WebKit / Chromium
 // (blink::ElasticOverscrollControllerExponential), which in turn
@@ -49,22 +50,9 @@ constexpr auto kPullBandStiffness = 2.5;
 // overscroll default only positions the resting point on that curve,
 // so collapsing from an expanded default re-traverses the soft range
 // while pulling deeper than the distance stays stiff.
-constexpr auto kPhoneSpringDecay = 12.57;
-constexpr auto kPhoneBandVelocity = 0.55;
-
-[[nodiscard]] float64 SpringDecay() {
-	return PhoneMode()
-		? kPhoneSpringDecay
-		: (kRubberBandStiffness / kRubberBandPeriod);
-}
-
 [[nodiscard]] float64 PullAccumulatedFromOverscroll(
 		float64 value,
-		float64 distance,
-		int size) {
-	if (PhoneMode()) {
-		return TouchBandInverse(value, size);
-	}
+		float64 distance) {
 	return (value <= distance)
 		? value * kPullBandStiffness
 		: distance * kPullBandStiffness
@@ -73,11 +61,7 @@ constexpr auto kPhoneBandVelocity = 0.55;
 
 [[nodiscard]] float64 PullOverscrollFromAccumulated(
 		float64 value,
-		float64 distance,
-		int size) {
-	if (PhoneMode()) {
-		return TouchBand(value, size);
-	}
+		float64 distance) {
 	const auto softAccumulated = distance * kPullBandStiffness;
 	return (value <= softAccumulated)
 		? value / kPullBandStiffness
@@ -420,7 +404,7 @@ ElasticScroll::ElasticScroll(
 : RpWidget(parent)
 , _st(st)
 , _bar(std::make_unique<ElasticScrollBar>(this, _st, orientation))
-, _touchTimer([=] { touchHold(); })
+, _touchTimer([=] { _touchRightButton = true; })
 , _touchScrollTimer([=] { touchScrollTimer(); })
 , _vertical(orientation == Qt::Vertical)
 , _position(Position{ 0, 0 })
@@ -467,7 +451,7 @@ void ElasticScroll::setHandleTouch(bool handle) {
 	}
 	_touchDisabled = !handle;
 	constexpr auto attribute = Qt::WA_AcceptTouchEvents;
-	setAttribute(attribute, handle);
+	setAttribute(attribute, handle || PhoneMode());
 	if (_widget) {
 		if (handle) {
 			_widgetAcceptsTouch = _widget->testAttribute(attribute);
@@ -500,22 +484,7 @@ QWidget *ElasticScroll::viewport() const {
 	return _widget;
 }
 
-void ElasticScroll::touchHold() {
-	if (!PhoneMode()) {
-		_touchRightButton = true;
-		return;
-	}
-	const auto weak = base::make_weak(this);
-	if (SendTouchHold(this, _touchStart) && weak) {
-		_touchPress = false;
-	}
-}
-
 void ElasticScroll::touchDeaccelerate(int32 elapsed) {
-	if (PhoneMode()) {
-		_touchSpeed = TouchDecelerated(_touchSpeed, elapsed);
-		return;
-	}
 	int32 x = _touchSpeed.x();
 	int32 y = _touchSpeed.y();
 	_touchSpeed.setX((x == 0)
@@ -531,6 +500,9 @@ void ElasticScroll::touchDeaccelerate(int32 elapsed) {
 }
 
 void ElasticScroll::overscrollReturn() {
+	if (_touchMotion != TouchMotion::None) {
+		return;
+	}
 	_overscrollReturning = true;
 	_ignoreMomentumFromOverscroll = _overscroll;
 	if (overscrollFinish()) {
@@ -620,13 +592,6 @@ void ElasticScroll::trackWheelVelocity(
 	_lastWheelPhaseMomentum = momentum;
 }
 
-float64 ElasticScroll::overscrollSpringPush() const {
-	return PhoneMode()
-		? ((_springV0 * (_springX0 ? kPhoneBandVelocity : 1.))
-			+ (kPhoneSpringDecay * _springX0))
-		: (_springV0 * kRubberBandAmplitude);
-}
-
 void ElasticScroll::overscrollSpringStart(int side) {
 	_springSide = side;
 	_springTarget = (side < 0)
@@ -642,8 +607,8 @@ void ElasticScroll::overscrollSpringStart(int side) {
 	// taken from the stretch when there is one and from the edge side
 	// otherwise.
 	const auto reference = _springX0 ? _springX0 : float64(_springSide);
-	const auto push = overscrollSpringPush();
-	const auto decay = SpringDecay();
+	const auto push = _springV0 * kRubberBandAmplitude;
+	const auto decay = kRubberBandStiffness / kRubberBandPeriod;
 	_springPeakTime = ((push != 0.) && ((push > 0.) == (reference > 0.)))
 		? std::max(0., (1. / decay) - (_springX0 / push))
 		: 0.;
@@ -657,8 +622,8 @@ void ElasticScroll::overscrollSpringStart(int side) {
 void ElasticScroll::overscrollSpringUpdate() {
 	const auto progress = _overscrollReturnAnimation.value(1.);
 	const auto time = progress * kRubberBandMaxReturnDuration / 1000.;
-	const auto decay = SpringDecay();
-	const auto value = (_springX0 + (overscrollSpringPush() * time))
+	const auto decay = kRubberBandStiffness / kRubberBandPeriod;
+	const auto value = (_springX0 + (_springV0 * kRubberBandAmplitude * time))
 		* std::exp(-decay * time);
 	const auto rounded = int(base::SafeRound(value));
 	const auto reference = _springX0 ? _springX0 : float64(_springSide);
@@ -788,28 +753,16 @@ int ElasticScroll::scrollTop() const {
 
 void ElasticScroll::touchScrollTimer() {
 	auto nowTime = crl::now();
-	if (_touchScrollState == TouchScrollState::Acceleration && _touchWaitingAcceleration && (nowTime - _touchAccelerationTime) > TouchCatchDelay()) {
+	if (_touchScrollState == TouchScrollState::Acceleration && _touchWaitingAcceleration && (nowTime - _touchAccelerationTime) > 40) {
 		_touchScrollState = TouchScrollState::Manual;
 		sendWheelEvent(Qt::ScrollEnd);
 		touchResetSpeed();
 	} else if (_touchScrollState == TouchScrollState::Auto || _touchScrollState == TouchScrollState::Acceleration) {
 		int32 elapsed = int32(nowTime - _touchTime);
 		QPoint delta = _touchSpeed * elapsed / 1000;
-		if (!TouchFlingStep(_touchSpeed, &elapsed, &delta)) {
-			return;
-		}
-		const auto was = position();
-		const auto weak = base::make_weak(this);
 		sendWheelEvent(
 			_touchPress ? Qt::ScrollUpdate : Qt::ScrollMomentum,
 			delta);
-		if (!weak) {
-			return;
-		} else if (PhoneMode()
-			&& !_touchPress
-			&& (_overscrollReturning || (position() == was))) {
-			touchResetSpeed();
-		}
 
 		if (_touchSpeed.isNull()) {
 			_touchScrollState = TouchScrollState::Manual;
@@ -817,11 +770,9 @@ void ElasticScroll::touchScrollTimer() {
 			_touchScroll = false;
 			_touchScrollTimer.cancel();
 		} else {
-			_touchTime += elapsed;
+			_touchTime = nowTime;
 		}
 		touchDeaccelerate(elapsed);
-	} else {
-		_touchScrollTimer.cancel();
 	}
 }
 
@@ -856,9 +807,8 @@ void ElasticScroll::touchUpdateSpeed() {
 			} else {
 				// we average the speed to avoid strange effects with the last delta
 				if (!_touchSpeed.isNull()) {
-					const auto limit = TouchFlickLimit();
-					_touchSpeed.setX(std::clamp((_touchSpeed.x() / 4) + (newSpeedX * 3 / 4), -limit, +limit));
-					_touchSpeed.setY(std::clamp((_touchSpeed.y() / 4) + (newSpeedY * 3 / 4), -limit, +limit));
+					_touchSpeed.setX(std::clamp((_touchSpeed.x() / 4) + (newSpeedX * 3 / 4), -kMaxScrollFlick, +kMaxScrollFlick));
+					_touchSpeed.setY(std::clamp((_touchSpeed.y() / 4) + (newSpeedY * 3 / 4), -kMaxScrollFlick, +kMaxScrollFlick));
 				} else {
 					_touchSpeed = QPoint(newSpeedX, newSpeedY);
 				}
@@ -893,6 +843,22 @@ bool ElasticScroll::eventHook(QEvent *e) {
 			QGuiApplication::sendEvent(_widget, &ev);
 		}
 		return true;
+	} else if ((e->type() == QEvent::TouchBegin
+			|| e->type() == QEvent::TouchUpdate
+			|| e->type() == QEvent::TouchEnd
+			|| e->type() == QEvent::TouchCancel)
+		&& _touchDisabled
+		&& _widget
+		&& PhoneMode()) {
+		const auto &points = static_cast<QTouchEvent*>(e)->touchPoints();
+		if (e->type() == QEvent::TouchBegin
+			&& (points.isEmpty()
+				|| childAt(mapFromGlobal(
+					points.front().screenPos().toPoint())))) {
+			e->ignore();
+			return false;
+		}
+		return QCoreApplication::sendEvent(_widget, e);
 	}
 	return RpWidget::eventHook(e);
 }
@@ -1126,10 +1092,9 @@ bool ElasticScroll::handleWheelEvent(
 		return !ignore;
 	}
 	if (touch) {
-		delta *= TouchOverscrollMultiplier();
+		delta *= kTouchOverscrollMultiplier;
 	}
 	if (!_overscrollAccumulated
-		&& !PhoneMode()
 		&& overscrollSpringSide(delta)
 		&& !overscrollPullSide(delta)) {
 		if (base::OppositeSigns(_pendingOverscrollDelta, delta)) {
@@ -1218,12 +1183,11 @@ int ElasticScroll::overscrollFromAccumulated(
 		: _overscrollDefaultTill));
 	const auto baseAccumulated = PullAccumulatedFromOverscroll(
 		base,
-		distance,
-		height());
+		distance);
 	const auto total = baseAccumulated + sign * accumulated;
 	const auto visual = (total < 0)
-		? -PullOverscrollFromAccumulated(-total, distance, height())
-		: PullOverscrollFromAccumulated(total, distance, height());
+		? -PullOverscrollFromAccumulated(-total, distance)
+		: PullOverscrollFromAccumulated(total, distance);
 	return int(base::SafeRound(sign * (visual - base)));
 }
 
@@ -1238,12 +1202,11 @@ int ElasticScroll::overscrollToAccumulated(int side, int overscroll) const {
 		: _overscrollDefaultTill));
 	const auto baseAccumulated = PullAccumulatedFromOverscroll(
 		base,
-		distance,
-		height());
+		distance);
 	const auto visual = base + sign * overscroll;
 	const auto total = (visual < 0)
-		? -PullAccumulatedFromOverscroll(-visual, distance, height())
-		: PullAccumulatedFromOverscroll(visual, distance, height());
+		? -PullAccumulatedFromOverscroll(-visual, distance)
+		: PullAccumulatedFromOverscroll(visual, distance);
 	return int(base::SafeRound(sign * (total - baseAccumulated)));
 }
 
@@ -1290,6 +1253,26 @@ bool ElasticScroll::filterOutTouchEvent(QEvent *e) {
 }
 
 void ElasticScroll::handleTouchEvent(QTouchEvent *e) {
+	if (PhoneMode()) {
+		if (!_touchArea) {
+			_touchArea = std::make_unique<TouchArea>(this, TouchScrollerHost{
+				.range = [=](Qt::Orientation axis) {
+					return ((axis == Qt::Vertical) == _vertical)
+						? touchRange()
+						: TouchRange();
+				},
+				.position = [=](Qt::Orientation) { return touchPosition(); },
+				.scroll = [=](Qt::Orientation, int position) {
+					return touchScrollTo(position);
+				},
+				.motion = [=](Qt::Orientation, TouchMotion motion) {
+					touchMotion(motion);
+				},
+			}, [=](bool pressing) { _touchMaybePressing = pressing; });
+		}
+		_touchArea->handle(e);
+		return;
+	}
 	if (!e->touchPoints().isEmpty()) {
 		_touchPreviousPosition = _touchPosition;
 		_touchPosition = e->touchPoints().cbegin()->screenPos().toPoint();
@@ -1353,8 +1336,7 @@ void ElasticScroll::handleTouchEvent(QTouchEvent *e) {
 			if (_touchScrollState == TouchScrollState::Manual) {
 				_touchScrollState = TouchScrollState::Auto;
 				_touchPreviousPositionValid = false;
-				_touchSpeed = TouchReleaseSpeed(_touchSpeed, _touchSpeedTime);
-				_touchScrollTimer.start();
+				_touchScrollTimer.callEach(15);
 				_touchTime = crl::now();
 			} else if (_touchScrollState == TouchScrollState::Auto) {
 				_touchScrollState = TouchScrollState::Manual;
@@ -1388,17 +1370,11 @@ void ElasticScroll::handleTouchEvent(QTouchEvent *e) {
 	} break;
 
 	case QEvent::TouchCancel: {
-		const auto pressed = _touchPress;
 		_touchPress = false;
 		_touchScroll = false;
 		_touchMaybePressing = false;
 		_touchScrollState = TouchScrollState::Manual;
 		_touchTimer.cancel();
-		_touchScrollTimer.cancel();
-		touchResetSpeed();
-		if (pressed && PhoneMode()) {
-			sendWheelEvent(Qt::ScrollEnd);
-		}
 	} break;
 	}
 }
@@ -1459,6 +1435,128 @@ void ElasticScroll::touchScrollFinish(bool cancelled) {
 		}
 	}
 	sendWheelEvent(Qt::ScrollEnd, {}, WheelSource::ExactTouch);
+}
+
+TouchRange ElasticScroll::touchRange() const {
+	const auto max = _state.fullSize
+		- (_state.visibleTill - _state.visibleFrom);
+	const auto allowed = [](OverscrollType type, const Fn<bool()> &edge) {
+		return (type != OverscrollType::None) && (!edge || edge());
+	};
+	const auto from = allowed(_overscrollTypeFrom, _overscrollAllowFrom);
+	const auto till = allowed(_overscrollTypeTill, _overscrollAllowTill);
+	return {
+		.restFrom = from ? float64(_overscrollDefaultFrom) : 0.,
+		.freeFrom = 0.,
+		.freeTill = float64(max),
+		.restTill = float64(max + (till ? _overscrollDefaultTill : 0)),
+		.viewport = float64(_vertical ? height() : width()),
+		.bandFrom = from,
+		.bandTill = till,
+	};
+}
+
+int ElasticScroll::touchPosition() const {
+	const auto max = _state.fullSize
+		- (_state.visibleTill - _state.visibleFrom);
+	return std::clamp(_state.visibleFrom, 0, std::max(max, 0)) + _overscroll;
+}
+
+bool ElasticScroll::touchScrollTo(int position) {
+	if (_disabled || !_widget) {
+		return false;
+	}
+	const auto weak = base::make_weak(this);
+	const auto phase = (_touchMotion == TouchMotion::Drag)
+		? Qt::ScrollUpdate
+		: Qt::ScrollMomentum;
+	if (offerTouchWheel(phase, touchPosition() - position) || !weak) {
+		return false;
+	}
+	const auto computeMax = [&] {
+		return _state.fullSize - (_state.visibleTill - _state.visibleFrom);
+	};
+	auto max = computeMax();
+	if (position > max && !_overscroll) {
+		requestBottomContent(position - _state.visibleFrom);
+		if (!weak) {
+			return false;
+		}
+		max = computeMax();
+	}
+	const auto overscroll = (position < 0)
+		? position
+		: std::max(position - max, 0);
+	_ignoreMomentumFromOverscroll = _pendingOverscrollDelta = 0;
+	if (overscroll) {
+		_overscrollAccumulated = overscroll;
+		_overscrollAccumulated = currentOverscrollDefaultAccumulated()
+			+ overscrollToAccumulated(
+				overscroll,
+				overscroll - ((overscroll < 0)
+					? _overscrollDefaultFrom
+					: _overscrollDefaultTill));
+		applyOverscroll(overscroll);
+		return true;
+	}
+	_overscroll = _overscrollAccumulated = 0;
+	if (position > 0) {
+		_overscrollDefaultFrom = 0;
+	}
+	if (position < max) {
+		_overscrollDefaultTill = 0;
+	}
+	applyScrollTo(position);
+	return true;
+}
+
+void ElasticScroll::touchMotion(TouchMotion motion) {
+	if (_touchMotion == motion) {
+		return;
+	}
+	const auto weak = base::make_weak(this);
+	const auto was = std::exchange(_touchMotion, motion);
+	if (was == TouchMotion::None) {
+		_smoothWheel.stop();
+		overscrollReturnCancel();
+		if (weak) {
+			offerTouchWheel(Qt::ScrollBegin, 0);
+		}
+	}
+	if (weak) {
+		_movement = (motion == TouchMotion::Drag)
+			? Movement::Progress
+			: (motion == TouchMotion::Glide)
+			? Movement::Momentum
+			: (motion == TouchMotion::Return)
+			? Movement::Returning
+			: Movement::None;
+	}
+	if (weak && motion == TouchMotion::None) {
+		offerTouchWheel(Qt::ScrollEnd, 0);
+		if (weak && _overscroll != currentOverscrollDefault()) {
+			overscrollReturn();
+		}
+	}
+}
+
+bool ElasticScroll::offerTouchWheel(Qt::ScrollPhase phase, int delta) {
+	if (!_customWheelProcess) {
+		return false;
+	}
+	const auto center = rect().center();
+	const auto pixels = _vertical ? QPoint(0, delta) : QPoint(delta, 0);
+	auto e = QWheelEvent(
+		center,
+		mapToGlobal(center),
+		pixels,
+		pixels,
+		Qt::NoButton,
+		Qt::NoModifier,
+		phase,
+		false,
+		Qt::MouseEventSynthesizedByApplication);
+	return _customWheelProcess(&e);
 }
 
 void ElasticScroll::disableScroll(bool dis) {
@@ -1830,6 +1928,12 @@ void ElasticScroll::scrollTo(int toFrom, int toTill) {
 
 void ElasticScroll::doSetOwnedWidget(object_ptr<QWidget> w) {
 	_touchOwnerGesture = false;
+	if (base::take(_touchArea)) {
+		_touchMaybePressing = false;
+	}
+	if (base::take(_touchMotion) != TouchMotion::None) {
+		_movement = Movement::None;
+	}
 	constexpr auto attribute = Qt::WA_AcceptTouchEvents;
 	if (_widget) {
 		_widget->removeEventFilter(this);

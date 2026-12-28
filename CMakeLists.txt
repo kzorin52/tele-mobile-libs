@@ -141,6 +141,7 @@ PRIVATE
     ui/platform/mac/ui_window_title_mac.mm
     ui/platform/mac/ui_utility_mac.h
     ui/platform/mac/ui_utility_mac.mm
+    ui/platform/ios/ui_touch_clock_ios.mm
     ui/platform/ios/ui_utility_ios.mm
     ui/platform/ios/ui_window_insets_ios.mm
     ui/platform/mobile/ui_text_input_mobile.cpp
@@ -163,6 +164,7 @@ PRIVATE
     ui/platform/win/ui_windows_native_event_filter.h
     ui/platform/win/ui_utility_win.cpp
     ui/platform/win/ui_utility_win.h
+    ui/platform/ui_platform_touch_clock.h
     ui/platform/ui_platform_window_title.cpp
     ui/platform/ui_platform_window_title.h
     ui/platform/ui_platform_window.cpp
@@ -363,8 +365,14 @@ PRIVATE
     ui/ui_rpl_filter.h
     ui/ui_touch_forward.cpp
     ui/ui_touch_forward.h
+    ui/ui_touch_area.cpp
+    ui/ui_touch_area.h
     ui/ui_touch_input.cpp
     ui/ui_touch_input.h
+    ui/ui_touch_kinetics.cpp
+    ui/ui_touch_kinetics.h
+    ui/ui_touch_scroller.cpp
+    ui/ui_touch_scroller.h
     ui/ui_utility.cpp
     ui/ui_fixed.h
     ui/ui_utility.h

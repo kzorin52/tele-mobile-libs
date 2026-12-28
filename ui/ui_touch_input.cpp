@@ -11,10 +11,8 @@
 #include "base/qt/qt_common_adapters.h"
 #include "base/unique_qptr.h"
 #include "base/weak_qptr.h"
-#include "ui/widgets/scroll_area.h"
 #include "ui/abstract_button.h"
 #include "ui/rp_widget.h"
-#include "ui/ui_phone_mode.h"
 
 #include <QtGui/QtEvents>
 #include <QtGui/QWindow>
@@ -25,16 +23,6 @@
 namespace Ui {
 namespace {
 
-constexpr auto kPhoneFlickLimit = 8000;
-constexpr auto kPhoneFlingInterval = crl::time(8);
-constexpr auto kFrameFallback = crl::time(100);
-constexpr auto kFrameMinimum = crl::time(4);
-constexpr auto kPhoneFlingMinimum = 24;
-constexpr auto kPhoneSpeedLifetime = crl::time(60);
-constexpr auto kPhoneSpeedDecay = 500.;
-constexpr auto kDesktopFlingInterval = crl::time(15);
-constexpr auto kDesktopCatchDelay = crl::time(40);
-constexpr auto kDesktopOverscrollMultiplier = 2;
 constexpr auto kPhoneBandCoefficient = 0.55;
 constexpr auto kPhoneBandLimit = 0.95;
 constexpr auto kDirectionStart = 2.;
@@ -81,14 +69,6 @@ constexpr auto kVelocityWindow = ulong(80);
 
 } // namespace
 
-int TouchFlickLimit() {
-	return PhoneMode() ? kPhoneFlickLimit : kMaxScrollFlick;
-}
-
-int TouchOverscrollMultiplier() {
-	return PhoneMode() ? 1 : kDesktopOverscrollMultiplier;
-}
-
 float64 TouchBand(float64 distance, float64 size) {
 	return TouchBand(distance, size, kPhoneBandCoefficient);
 }
@@ -98,46 +78,10 @@ float64 TouchBand(float64 distance, float64 size, float64 coefficient) {
 	return full * (1. - 1. / (distance * coefficient / full + 1.));
 }
 
-float64 TouchBandInverse(float64 shift, int size) {
-	const auto full = float64(std::max(size, 1));
+float64 TouchBandInverse(float64 shift, float64 size) {
+	const auto full = std::max(size, 1.);
 	const auto part = std::min(shift / full, kPhoneBandLimit);
 	return (full / kPhoneBandCoefficient) * part / (1. - part);
-}
-
-crl::time TouchCatchDelay() {
-	return PhoneMode() ? crl::time(0) : kDesktopCatchDelay;
-}
-
-QPoint TouchDecelerated(QPoint speed, int elapsed) {
-	const auto left = std::exp(-elapsed / kPhoneSpeedDecay);
-	return QPoint(int(speed.x() * left), int(speed.y() * left));
-}
-
-QPoint TouchReleaseSpeed(QPoint speed, crl::time measuredAt) {
-	return (PhoneMode() && (crl::now() - measuredAt > kPhoneSpeedLifetime))
-		? QPoint()
-		: speed;
-}
-
-bool TouchFlingStep(QPoint speed, int *elapsed, QPoint *delta) {
-	if (!PhoneMode()) {
-		return true;
-	}
-	const auto main = std::max(std::abs(speed.x()), std::abs(speed.y()));
-	if (main < kPhoneFlingMinimum) {
-		*delta = QPoint();
-		return true;
-	}
-	const auto whole = main * int64(*elapsed) / 1000;
-	if (!whole) {
-		return false;
-	}
-	const auto used = int((whole * 1000 + main - 1) / main);
-	*elapsed = used;
-	*delta = QPoint(
-		int(speed.x() * int64(used) / 1000),
-		int(speed.y() * int64(used) / 1000));
-	return true;
 }
 
 std::optional<Qt::Orientation> TouchDirection(QPointF delta) {
@@ -192,51 +136,6 @@ void RequestDisplayFrame() {
 	if (chosen) {
 		chosen->requestUpdate();
 	}
-}
-
-TouchFlingTimer::TouchFlingTimer(Fn<void()> callback)
-: _callback(std::move(callback)) {
-	_timer.setCallback([=] { frame(); });
-}
-
-void TouchFlingTimer::setCallback(Fn<void()> callback) {
-	_callback = std::move(callback);
-}
-
-void TouchFlingTimer::start() {
-#ifdef Q_OS_IOS
-	_frames.destroy();
-	_lastFrame = crl::now();
-	_timer.callEach(kFrameFallback);
-	crl::on_main_update_requests() | rpl::filter([=] {
-		if (crl::now() - _lastFrame >= kFrameMinimum) {
-			return true;
-		}
-		RequestDisplayFrame();
-		return false;
-	}) | rpl::on_next([=] {
-		frame();
-	}, _frames);
-	RequestDisplayFrame();
-#else // Q_OS_IOS
-	_timer.callEach(PhoneMode()
-		? kPhoneFlingInterval
-		: kDesktopFlingInterval);
-#endif // Q_OS_IOS
-}
-
-void TouchFlingTimer::cancel() {
-	_timer.cancel();
-	_frames.destroy();
-}
-
-void TouchFlingTimer::frame() {
-#ifdef Q_OS_IOS
-	_lastFrame = crl::now();
-	_timer.callEach(kFrameFallback);
-	RequestDisplayFrame();
-#endif // Q_OS_IOS
-	_callback();
 }
 
 void SendTouchLeave(not_null<QWidget*> widget) {
