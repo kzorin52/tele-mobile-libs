@@ -34,7 +34,6 @@ PRIVATE
     crl/dispatch/crl_dispatch_queue.h
     crl/dispatch/crl_dispatch_semaphore.cpp
     crl/dispatch/crl_dispatch_semaphore.h
-    crl/ios/crl_time_ios.cpp
     crl/mac/crl_mac_time.cpp
     crl/linux/crl_linux_time.cpp
     crl/qt/crl_qt_async.h
@@ -58,6 +57,12 @@ PRIVATE
     crl/crl_time.cpp
     crl/crl_time.h
 )
+
+if (DESKTOP_APP_ANDROID)
+    set_source_files_properties(${src_loc}/crl/linux/crl_linux_time.cpp PROPERTIES HEADER_FILE_ONLY FALSE)
+elseif (DESKTOP_APP_IOS)
+    set_source_files_properties(${src_loc}/crl/mac/crl_mac_time.cpp PROPERTIES HEADER_FILE_ONLY FALSE)
+endif()
 
 target_include_directories(lib_crl
 PUBLIC
