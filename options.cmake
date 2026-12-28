@@ -22,10 +22,19 @@ if (DESKTOP_APP_DISABLE_PRIVATE_QT_API)
     )
 endif()
 
+if (DESKTOP_APP_MOBILE)
+    target_compile_definitions(common_options
+    INTERFACE
+        DESKTOP_APP_MOBILE
+    )
+endif()
+
 if (WIN32)
     include(cmake/options_win.cmake)
 elseif (DESKTOP_APP_IOS)
     include(cmake/options_ios.cmake)
+elseif (DESKTOP_APP_ANDROID)
+    include(cmake/options_android.cmake)
 elseif (APPLE)
     include(cmake/options_mac.cmake)
 elseif (LINUX)

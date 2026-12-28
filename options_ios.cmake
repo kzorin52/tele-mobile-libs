@@ -42,7 +42,11 @@ INTERFACE
     CoreVideo
     CoreAudio
     CoreHaptics
+    BackgroundTasks
+    PushKit
+    CallKit
     CoreLocation
+    CoreMotion
     AudioToolbox
     VideoToolbox
     AVFoundation

@@ -21,8 +21,8 @@ init_target(external_kcoreaddons_bundled "(external)")
 set(kcoreaddons_loc ${third_party_loc}/kcoreaddons)
 set(kcoreaddons_src ${kcoreaddons_loc}/src/lib)
 set(kcoreaddons_util ${kcoreaddons_src}/util)
-if (DESKTOP_APP_IOS)
-    set(kcoreaddons_util ${CMAKE_CURRENT_SOURCE_DIR}/headers/ios)
+if (DESKTOP_APP_MOBILE)
+    set(kcoreaddons_util ${CMAKE_CURRENT_SOURCE_DIR}/headers/mobile)
 endif()
 
 nice_target_sources(external_kcoreaddons_bundled ${kcoreaddons_src}
@@ -50,7 +50,7 @@ if (NOT LINUX)
     )
 endif()
 
-if (DESKTOP_APP_IOS)
+if (DESKTOP_APP_MOBILE)
     remove_target_sources(external_kcoreaddons_bundled ${kcoreaddons_src}
         util/ksandbox.cpp
         util/ksandbox.h
