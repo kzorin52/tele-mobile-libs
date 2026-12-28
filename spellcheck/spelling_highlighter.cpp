@@ -154,7 +154,7 @@ inline MisspelledWord RangeFromCursorSelection(const QTextCursor &cursor) {
 }
 
 [[nodiscard]] bool SpellcheckSuggestEvent(not_null<QKeyEvent*> e) {
-	const auto modifier = Platform::IsMac()
+	const auto modifier = (Platform::IsMac() || Platform::IsIOS())
 		? Qt::MetaModifier
 		: Qt::ControlModifier;
 	return (e->key() == Qt::Key_Space) && e->modifiers().testFlag(modifier);

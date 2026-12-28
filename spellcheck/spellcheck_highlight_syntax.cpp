@@ -22,15 +22,15 @@
 #include <string>
 
 void spellchecker_InitHighlightingResource() {
-#ifdef Q_OS_MACOS // Use resources from the .app bundle on macOS.
+#ifdef Q_OS_DARWIN // Use resources from the .app bundle on macOS.
 
 	base::RegisterBundledResources(u"lib_spellcheck.rcc"_q);
 
-#else // Q_OS_MACOS
+#else // Q_OS_DARWIN
 
 	Q_INIT_RESOURCE(highlighting);
 
-#endif // Q_OS_MACOS
+#endif // Q_OS_DARWIN
 }
 
 namespace Spellchecker {

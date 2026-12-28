@@ -42,6 +42,10 @@ PRIVATE
     spellcheck/platform/mac/language_mac.mm
     spellcheck/platform/mac/spellcheck_mac.h
     spellcheck/platform/mac/spellcheck_mac.mm
+    spellcheck/platform/ios/language_ios.h
+    spellcheck/platform/ios/language_ios.mm
+    spellcheck/platform/ios/spellcheck_ios.h
+    spellcheck/platform/ios/spellcheck_ios.mm
     spellcheck/platform/win/language_win.cpp
     spellcheck/platform/win/language_win.h
     spellcheck/platform/win/spellcheck_win.cpp
