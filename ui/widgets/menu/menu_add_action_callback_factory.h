@@ -8,6 +8,10 @@
 
 #include "base/unique_qptr.h"
 
+namespace style {
+struct PopupMenu;
+} // namespace style
+
 namespace Ui {
 class DropdownMenu;
 class PopupMenu;
@@ -23,5 +27,10 @@ struct MenuCallback;
 	not_null<Ui::DropdownMenu*> menu);
 [[nodiscard]] MenuCallback CreateAddActionCallback(
 	const base::unique_qptr<Ui::PopupMenu> &menu);
+
+[[nodiscard]] bool FillsAnyActions(
+	not_null<QWidget*> parent,
+	const style::PopupMenu &st,
+	Fn<void(const MenuCallback&)> fill);
 
 } // namespace Ui::Menu

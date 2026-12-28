@@ -8,6 +8,7 @@
 
 #include "base/platform/base_platform_info.h"
 #include "ui/integration.h"
+#include "ui/widgets/scroll_layer.h"
 #include "ui/style/style_core.h"
 
 #include <QtWidgets/QApplication>
@@ -180,6 +181,7 @@ void RenderWidget(
 }
 
 void ForceFullRepaint(not_null<QWidget*> widget) {
+	ScrollLayer::InvalidateAll();
 	const auto refresher = std::make_unique<QWidget>(widget);
 	refresher->setGeometry(widget->rect());
 	refresher->show();

@@ -94,6 +94,8 @@ PRIVATE
     ui/gl/gl_window.h
     ui/rhi/rhi_image.cpp
     ui/rhi/rhi_image.h
+    ui/rhi/rhi_layer.cpp
+    ui/rhi/rhi_layer.h
     ui/rhi/rhi_renderer.h
     ui/rhi/rhi_shader.cpp
     ui/rhi/rhi_shader.h
@@ -213,6 +215,8 @@ PRIVATE
     ui/text/text_isolated_emoji.h
     ui/text/text_renderer.cpp
     ui/text/text_renderer.h
+    ui/text/text_shaped_lines.cpp
+    ui/text/text_shaped_lines.h
     ui/text/text_shaper.h
     ui/text/text_shaper_pango.cpp
     ui/text/text_shaper_qt.cpp
@@ -280,6 +284,8 @@ PRIVATE
     ui/widgets/menu/menu_toggle.h
     ui/widgets/elastic_scroll.cpp
     ui/widgets/elastic_scroll.h
+    ui/widgets/scroll_layer.cpp
+    ui/widgets/scroll_layer.h
     ui/widgets/kinetic_scroller.cpp
     ui/widgets/kinetic_scroller.h
     ui/widgets/pill_tabs.cpp
@@ -345,6 +351,8 @@ PRIVATE
     ui/integration.h
     ui/main_queue_processor.cpp
     ui/main_queue_processor.h
+    ui/cached_shapes.cpp
+    ui/cached_shapes.h
     ui/painter.cpp
     ui/painter.h
     ui/ph.cpp
@@ -398,6 +406,8 @@ endif()
 if (DESKTOP_APP_USE_PANGO)
     remove_target_sources(lib_ui ${src_loc}
         ui/text/text_bidi_algorithm.h
+        ui/text/text_shaped_lines.cpp
+        ui/text/text_shaped_lines.h
         ui/text/text_shaper_qt.cpp
         ui/text/text_stack_engine.cpp
         ui/text/text_stack_engine.h

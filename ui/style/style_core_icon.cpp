@@ -10,6 +10,7 @@
 #include "ui/style/style_core.h"
 #include "ui/painter.h"
 #include "base/basic_types.h"
+#include "crl/crl_async.h"
 
 #include <QtCore/QMutex>
 #include <QtGui/QPainter>
@@ -533,6 +534,36 @@ void DestroyIcons() {
 
 	QMutexLocker lock(&IconMasksMutex);
 	IconMasks.clear();
+}
+
+void PreloadIcons(const std::vector<const Icon*> &icons) {
+	auto masks = std::vector<const IconMask*>();
+	masks.reserve(icons.size());
+	for (const auto &icon : icons) {
+		if (const auto data = icon->data()) {
+			for (const auto &part : data->parts()) {
+				if (readGeneratedSize(part.mask(), Scale()).isEmpty()) {
+					masks.push_back(part.mask());
+				}
+			}
+		}
+	}
+	crl::async([scale = Scale(), masks = std::move(masks)] {
+		for (const auto &mask : masks) {
+			{
+				QMutexLocker lock(&IconMasksMutex);
+				if (IconMasks.contains(mask)) {
+					continue;
+				}
+			}
+			auto image = CreateIconMask(mask, scale);
+			QMutexLocker lock(&IconMasksMutex);
+			if (scale != Scale()) {
+				return;
+			}
+			IconMasks.emplace(mask, std::move(image));
+		}
+	});
 }
 
 } // namespace internal

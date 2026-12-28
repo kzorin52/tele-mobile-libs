@@ -85,6 +85,7 @@ public:
 
 	void add(not_null<SpoilerAnimation*> animation);
 	void remove(not_null<SpoilerAnimation*> animation);
+	void reschedule();
 
 private:
 	void destroyIfEmpty();
@@ -369,6 +370,7 @@ SpoilerAnimationManager::SpoilerAnimationManager(
 			i = _list.erase(i);
 		}
 	}
+	reschedule();
 	destroyIfEmpty();
 })
 , _list{ { animation } } {
@@ -385,6 +387,17 @@ void SpoilerAnimationManager::add(not_null<SpoilerAnimation*> animation) {
 void SpoilerAnimationManager::remove(not_null<SpoilerAnimation*> animation) {
 	_list.remove(animation);
 	destroyIfEmpty();
+}
+
+void SpoilerAnimationManager::reschedule() {
+	auto next = crl::time(0);
+	for (const auto &animation : _list) {
+		const auto update = animation->nextUpdate();
+		if (!next || update < next) {
+			next = update;
+		}
+	}
+	_animation.sleepTill(next);
 }
 
 void SpoilerAnimationManager::destroyIfEmpty() {
@@ -855,7 +868,7 @@ SpoilerAnimation::~SpoilerAnimation() {
 
 int SpoilerAnimation::index(crl::time now, bool paused) {
 	_scheduled = false;
-	const auto add = std::min(now - _last, kDefaultFrameDuration);
+	const auto add = std::min(now - _last, 2 * kDefaultFrameDuration);
 	if (anim::Disabled()) {
 		paused = true;
 	}
@@ -871,6 +884,9 @@ int SpoilerAnimation::index(crl::time now, bool paused) {
 		_animating = false;
 		Unregister(this);
 	}
+	if (_animating) {
+		DefaultAnimationManager->reschedule();
+	}
 	return absolute % kDefaultFramesCount;
 }
 
@@ -878,10 +894,18 @@ Fn<void()> SpoilerAnimation::repaintCallback() const {
 	return _repaint;
 }
 
+crl::time SpoilerAnimation::nextUpdate() const {
+	return _last + (_scheduled
+		? kAutoPauseTimeout
+		: (kDefaultFrameDuration - (_accumulated % kDefaultFrameDuration)));
+}
+
 bool SpoilerAnimation::repaint(crl::time now) {
 	if (!_scheduled) {
-		_scheduled = true;
-		_repaint();
+		if (now >= nextUpdate()) {
+			_scheduled = true;
+			_repaint();
+		}
 	} else if (_animating && _last && _last + kAutoPauseTimeout <= now) {
 		_animating = false;
 		return false;

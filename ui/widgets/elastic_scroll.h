@@ -50,7 +50,6 @@ public:
 	[[nodiscard]] rpl::producer<int> visibleFromDragged() const;
 
 private:
-	void paintRounded(QPainter &p, QRect rect, float64 radius) const;
 	void paintEvent(QPaintEvent *e) override;
 	void mousePressEvent(QMouseEvent *e) override;
 	void mouseMoveEvent(QMouseEvent *e) override;
@@ -143,6 +142,9 @@ public:
 	[[nodiscard]] QWidget *widget() const;
 
 	void updateBars();
+	void setContentLayered(bool layered) {
+		_contentLayered = layered;
+	}
 
 	auto scrollTopValue() const {
 		return _vertical
@@ -218,6 +220,9 @@ public:
 	// Shrinks a plain bottom bounce so the content stays at that position.
 	void absorbBottomOverscroll(int position);
 	void setOverscrollBg(QColor bg);
+	[[nodiscard]] QColor overscrollBg() const {
+		return _overscrollBg.value_or(QColor(0, 0, 0, 0));
+	}
 	void setContentBottomInset(int inset);
 
 	// Decides, while scrolling heads toward an edge, whether the elastic
@@ -383,6 +388,7 @@ private:
 	bool _wheelDirectionLocked : 1 = false;
 	bool _insideBottomContentRequest : 1 = false;
 	bool _touchOwnerGesture : 1 = false;
+	bool _contentLayered : 1 = false;
 
 	Fn<bool(not_null<QWheelEvent*>)> _customWheelProcess;
 	SmoothWheel _smoothWheel;

@@ -8,11 +8,14 @@
 
 #include "ui/text/text_block.h"
 #include "ui/text/text_bidi_algorithm.h"
+#include "ui/text/text_shaped_lines.h"
 #include "ui/text/text_stack_engine.h"
+#include "styles/style_basic.h"
 
 #include <private/qfontengine_p.h>
 
 #include <new>
+#include <optional>
 #include <type_traits>
 
 namespace Ui::Text {
@@ -75,7 +78,7 @@ void InitTextItemWithScriptItem(QTextItemInt &ti, const QScriptItem &si) {
 // is shaped and its attributes are computed, which is all that moves the
 // memory of the engine - and the glyphs with it.
 struct ItemView {
-	QTextEngine *engine = nullptr;
+	const QChar *chars = nullptr;
 	const QScriptItem *si = nullptr;
 
 	// Both are shifted so that index zero is the first character of the item.
@@ -96,8 +99,20 @@ struct ItemView {
 constexpr auto kInlineAnalysis = (16 * 1024) / sizeof(QScriptAnalysis);
 
 struct Paragraph::State {
+	struct Pending {
+		const String *t = nullptr;
+		int length = 0;
+		int blockIndexHint = 0;
+		int blockIndexLimit = -1;
+	};
+
+	void process(bool baseRtl);
+	void process();
+
 	QVarLengthArray<QScriptAnalysis, kInlineAnalysis> analysis;
 	int position = 0;
+	Pending pending;
+	bool onlyLeftToRight = false;
 };
 
 struct LineShaper::Backend {
@@ -108,20 +123,39 @@ struct LineShaper::Backend {
 		const QString &text,
 		int blockIndexHint,
 		int blockIndexLimit)
-	: engine(
-		t,
-		offset,
-		text,
-		gsl::span(paragraph.state().analysis).subspan(
-			offset - paragraph.state().position),
-		blockIndexHint,
-		blockIndexLimit) {
+	: t(t)
+	, paragraph(paragraph.state())
+	, offset(offset)
+	, text(text)
+	, blockIndexHint(blockIndexHint)
+	, blockIndexLimit(blockIndexLimit) {
 	}
 
-	[[nodiscard]] int itemLength(int item) const;
+	[[nodiscard]] StackEngine &engine();
+	[[nodiscard]] QTextEngine &wrapped() {
+		return engine().wrapped();
+	}
+	[[nodiscard]] const ShapedLine *lookup();
+	void fillKey(int firstBlock);
+	void remember();
+
+	[[nodiscard]] int itemLength(int item);
+	[[nodiscard]] const QScriptItem &item(int index);
 	[[nodiscard]] ItemView view(int index);
 
-	StackEngine engine;
+	const not_null<const String*> t;
+	Paragraph::State &paragraph;
+	const int offset = 0;
+	const QString &text;
+	const int blockIndexHint = 0;
+	const int blockIndexLimit = -1;
+
+	std::optional<StackEngine> stack;
+	std::shared_ptr<const ShapedLine> cached;
+	ShapedLineKey key;
+	int firstBlock = 0;
+	bool lookedUp = false;
+
 	int first = 0;
 	int count = 0;
 	QVarLengthArray<int> visualOrder;
@@ -260,19 +294,12 @@ void ShapedItem::draw(
 		// none.
 		return;
 	}
-	auto &e = *entry.engine;
-	if (e.fnt != font) {
-		e.fnt = font;
-		e.resetFontEngineCache();
-	}
 	auto item = QTextItemInt();
 	item.glyphs = entry.glyphs.mid(glyphsStart, glyphsEnd - glyphsStart);
-	item.f = &e.fnt;
-	item.chars = e.layoutData->string.unicode()
-		+ entry.si->position
-		+ fromOffset;
+	item.f = &font;
+	item.chars = entry.chars + fromOffset;
 	item.num_chars = tillOffset - fromOffset;
-	item.fontEngine = e.fontEngine(*entry.si);
+	item.fontEngine = FontEngineFor(font, *entry.si);
 	item.logClusters = entry.logClusters + fromOffset;
 	item.width = QFixed::fromFixed(width(fromOffset, tillOffset).raw());
 	item.justified = false;
@@ -300,7 +327,10 @@ Fixed ShapedItem::rightBearingBefore(int offset) const {
 		return {};
 	}
 	const auto glyph = entry.logClusters[offset - 1];
-	const auto &fontEngine = _shaper->backend().fontEngines[_index];
+	const auto &backend = _shaper->backend();
+	const auto &fontEngine = backend.cached
+		? backend.cached->parts[_index].engine
+		: backend.fontEngines[_index];
 	if (glyph >= entry.si->num_glyphs || !fontEngine) {
 		return {};
 	}
@@ -336,10 +366,11 @@ const Paragraph::State &Paragraph::state() const {
 
 void Paragraph::clear() {
 	state().analysis.resize(0);
+	state().pending = {};
 }
 
 bool Paragraph::ready() const {
-	return !state().analysis.isEmpty();
+	return state().pending.t || !state().analysis.isEmpty();
 }
 
 void Paragraph::resolve(
@@ -361,22 +392,42 @@ void Paragraph::resolve(
 	if (!length) {
 		return;
 	}
-	auto &analysis = state().analysis;
+	state().pending = {
+		.t = t,
+		.length = length,
+		.blockIndexHint = blockIndexHint,
+		.blockIndexLimit = blockIndexLimit,
+	};
+	state().onlyLeftToRight = !baseRtl
+		&& OnlyLeftToRight(t->_text.constData() + position, length);
+	if (!state().onlyLeftToRight) {
+		state().process(baseRtl);
+	}
+}
+
+void Paragraph::State::process(bool baseRtl) {
+	const auto [t, length, hint, limit] = base::take(pending);
 	analysis.resize(length);
 	auto bidi = BidiAlgorithm(
 		t->_text.constData() + position,
 		analysis.data(),
 		length,
 		baseRtl,
-		begin(t->_blocks) + blockIndexHint,
-		(blockIndexLimit >= 0)
-			? (begin(t->_blocks) + blockIndexLimit)
-			: end(t->_blocks),
+		begin(t->_blocks) + hint,
+		(limit >= 0) ? (begin(t->_blocks) + limit) : end(t->_blocks),
 		position);
 	bidi.process();
 }
 
+void Paragraph::State::process() {
+	if (pending.t) {
+		process(false);
+	}
+}
+
 void Paragraph::elide(int position, int count, bool baseRtl) {
+	state().process();
+	state().onlyLeftToRight = false;
 	auto &analysis = state().analysis;
 	const auto length = position + count;
 	if (length > analysis.size()) {
@@ -390,8 +441,130 @@ void Paragraph::elide(int position, int count, bool baseRtl) {
 	}
 }
 
-int LineShaper::Backend::itemLength(int item) const {
-	const auto &e = engine.wrapped();
+StackEngine &LineShaper::Backend::engine() {
+	if (!stack) {
+		paragraph.process();
+		stack.emplace(
+			t,
+			offset,
+			text,
+			gsl::span(paragraph.analysis).subspan(offset - paragraph.position),
+			blockIndexHint,
+			blockIndexLimit);
+	}
+	return *stack;
+}
+
+void LineShaper::Backend::fillKey(int firstBlock) {
+	const auto length = int(text.size());
+	const auto till = offset + length;
+	const auto &blocks = t->_blocks;
+	const auto limit = (blockIndexLimit >= 0)
+		? blockIndexLimit
+		: int(blocks.size());
+	const auto font = quintptr(t->_st->font.get());
+	for (auto shift = 0; shift != sizeof(font) * 8; shift += 16) {
+		key.push_back(char16_t(font >> shift));
+	}
+	key.push_back(char16_t(length));
+	key.push_back(char16_t((style::RightToLeft() ? 1 : 0)
+		| (paragraph.onlyLeftToRight ? 2 : 0)));
+	for (auto i = firstBlock; i != limit; ++i) {
+		const auto block = blocks[i].get();
+		const auto position = int(block->position());
+		if (i != firstBlock && position >= till) {
+			break;
+		}
+		const auto type = block->type();
+		const auto width = (type == TextBlockType::Text
+			|| type == TextBlockType::Newline)
+			? 0
+			: block->objectWidth();
+		key.push_back(char16_t(std::max(position - offset, 0)));
+		key.push_back(char16_t(type));
+		key.push_back(char16_t(block->flags().value()));
+		key.push_back(char16_t(width));
+		key.push_back(char16_t(width >> 16));
+	}
+	if (!paragraph.onlyLeftToRight) {
+		const auto from = offset - paragraph.position;
+		for (auto i = 0; i != length; ++i) {
+			key.push_back(char16_t(paragraph.analysis[from + i].bidiLevel));
+		}
+	}
+	const auto chars = reinterpret_cast<const char16_t*>(text.constData());
+	key.append(chars, length);
+}
+
+const ShapedLine *LineShaper::Backend::lookup() {
+	if (!lookedUp) {
+		lookedUp = true;
+		const auto length = int(text.size());
+		if (!stack && length > 0 && length < 1024) {
+			const auto &blocks = t->_blocks;
+			firstBlock = (blockIndexHint < blocks.size()
+				&& blocks[blockIndexHint]->position() <= offset)
+				? blockIndexHint
+				: 0;
+			while (firstBlock + 1 != blocks.size()
+				&& blocks[firstBlock + 1]->position() <= offset) {
+				++firstBlock;
+			}
+			fillKey(firstBlock);
+			cached = FindShapedLine(key);
+		}
+	}
+	return cached.get();
+}
+
+void LineShaper::Backend::remember() {
+	auto &e = wrapped();
+	const auto &list = e.layoutData->items;
+	auto line = std::make_shared<ShapedLine>();
+	line->first = first;
+	line->visualOrder = { visualOrder.begin(), visualOrder.end() };
+	line->positions.reserve(list.size());
+	for (const auto &item : list) {
+		line->positions.push_back(item.position);
+	}
+	for (auto i = 0; i != count; ++i) {
+		line->glyphsCount += list[first + i].num_glyphs;
+	}
+	line->glyphsData.resize(line->glyphsCount * QGlyphLayout::SpaceNeeded);
+	line->logClusters.resize(text.size());
+	line->parts.reserve(count);
+	auto to = QGlyphLayout(line->glyphsData.data(), line->glyphsCount);
+	for (auto i = 0; i != count; ++i) {
+		const auto &item = list[first + i];
+		const auto length = itemLength(first + i);
+		const auto from = e.shapedGlyphs(&item);
+		const auto glyphs = int(item.num_glyphs);
+		std::copy_n(from.offsets, glyphs, to.offsets);
+		std::copy_n(from.glyphs, glyphs, to.glyphs);
+		std::copy_n(from.advances, glyphs, to.advances);
+		std::copy_n(from.justifications, glyphs, to.justifications);
+		std::copy_n(from.attributes, glyphs, to.attributes);
+		std::copy_n(
+			e.logClusters(&item),
+			length,
+			line->logClusters.data() + item.position);
+		const auto block = t->_blocks[blockIndices[i]].get();
+		line->parts.push_back({
+			.item = item,
+			.length = length,
+			.blockIndex = blockIndices[i] - firstBlock,
+			.font = WithFlags(t->_st->font, block->flags()),
+			.engine = fontEngines[i],
+		});
+		line->parts.back().item.glyph_data_offset = line->glyphsCount
+			- to.numGlyphs;
+		to = to.mid(glyphs);
+	}
+	RememberShapedLine(key, std::move(line));
+}
+
+int LineShaper::Backend::itemLength(int item) {
+	const auto &e = wrapped();
 	const auto &list = e.layoutData->items;
 	const auto next = (item + 1 < int(list.size()))
 		? list[item + 1].position
@@ -399,11 +572,26 @@ int LineShaper::Backend::itemLength(int item) const {
 	return next - list[item].position;
 }
 
+const QScriptItem &LineShaper::Backend::item(int index) {
+	return cached
+		? cached->parts[index].item
+		: wrapped().layoutData->items[first + index];
+}
+
 ItemView LineShaper::Backend::view(int index) {
-	auto &e = engine.wrapped();
-	const auto &si = e.layoutData->items[first + index];
+	const auto &si = item(index);
+	if (cached) {
+		return {
+			.chars = text.constData() + si.position,
+			.si = &si,
+			.logClusters = cached->logClusters.data() + si.position,
+			.glyphs = cached->glyphs(si),
+			.length = cached->parts[index].length,
+		};
+	}
+	auto &e = wrapped();
 	return {
-		.engine = &e,
+		.chars = e.layoutData->string.constData() + si.position,
 		.si = &si,
 		.logClusters = e.logClusters(&si),
 		.attributes = attributes ? (attributes + si.position) : nullptr,
@@ -447,16 +635,19 @@ int LineShaper::itemCount() const {
 }
 
 Item LineShaper::item(int index) const {
-	const auto &backend = this->backend();
-	const auto item = backend.first + index;
-	const auto &si = backend.engine.wrapped().layoutData->items[item];
+	auto &backend = const_cast<Backend&>(this->backend());
+	const auto &si = backend.item(index);
 	return {
 		.position = si.position,
-		.length = backend.itemLength(item),
+		.length = (backend.cached
+			? backend.cached->parts[index].length
+			: backend.itemLength(backend.first + index)),
 		.width = Fixed::FromRaw(si.width.value()),
 		.ascent = si.ascent.toInt(),
 		.descent = si.descent.toInt(),
-		.blockIndex = backend.blockIndices[index],
+		.blockIndex = (backend.cached
+			? (backend.firstBlock + backend.cached->parts[index].blockIndex)
+			: backend.blockIndices[index]),
 		.bidiLevel = uchar(si.analysis.bidiLevel),
 		.object = (si.analysis.flags >= QScriptAnalysis::TabOrObject),
 		.newline = (si.analysis.flags
@@ -476,11 +667,22 @@ CharAttribute LineShaper::attribute(int position) const {
 }
 
 gsl::span<const int> LineShaper::visualOrder() const {
+	if (const auto cached = backend().cached.get()) {
+		return cached->visualOrder;
+	}
 	return backend().visualOrder;
 }
 
 int LineShaper::findItem(int position) const {
-	return backend().engine.wrapped().findItem(position);
+	auto &backend = const_cast<Backend&>(this->backend());
+	if (const auto line = backend.lookup()) {
+		if (position < 0 || position >= backend.text.size()) {
+			return -1;
+		}
+		const auto &list = line->positions;
+		return int(ranges::upper_bound(list, position) - begin(list)) - 1;
+	}
+	return backend.wrapped().findItem(position);
 }
 
 void LineShaper::shapeRange(
@@ -488,10 +690,18 @@ void LineShaper::shapeRange(
 		int lastItem,
 		bool withAttributes) {
 	auto &backend = this->backend();
-	auto &e = backend.engine.wrapped();
 	const auto count = lastItem - firstItem + 1;
 	backend.first = firstItem;
 	backend.count = count;
+	if (backend.cached) {
+		if (!withAttributes
+			&& backend.cached->first == firstItem
+			&& backend.cached->parts.size() == count) {
+			return;
+		}
+		backend.cached = nullptr;
+	}
+	auto &e = backend.wrapped();
 	backend.fontEngines.resize(count);
 	backend.blockIndices.resize(count);
 	if (withAttributes) {
@@ -502,9 +712,9 @@ void LineShaper::shapeRange(
 	auto levels = QVarLengthArray<uchar>(count);
 	auto skipIndex = -1;
 	for (auto i = 0; i != count; ++i) {
-		const auto blockIt = backend.engine.shapeGetBlock(firstItem + i);
+		const auto blockIt = backend.engine().shapeGetBlock(firstItem + i);
 		auto &si = e.layoutData->items[firstItem + i];
-		backend.blockIndices[i] = backend.engine.blockIndex(si.position);
+		backend.blockIndices[i] = backend.engine().blockIndex(si.position);
 		if ((*blockIt)->type() == TextBlockType::Skip) {
 			// A skip is laid out as if it had no direction of its own, so
 			// that it stays at the end of the line it trails.
@@ -533,6 +743,9 @@ void LineShaper::shapeRange(
 		}
 		visualOrder[0] = skipIndex;
 	}
+	if (backend.lookedUp && !withAttributes && !backend.key.isEmpty()) {
+		backend.remember();
+	}
 }
 
 ShapedItem LineShaper::shape(int index) {
@@ -549,7 +762,7 @@ ShapedItem LineShaper::shape(int index) {
 }
 
 int LineShaper::blockIndex(int position) const {
-	return backend().engine.blockIndex(position);
+	return const_cast<Backend&>(backend()).engine().blockIndex(position);
 }
 
 QString FontPath(const QString &path) {

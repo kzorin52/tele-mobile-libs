@@ -737,7 +737,8 @@ private:
 	int _pressedActionQuoteId = -1;
 	rpl::variable<int> _scrollTop;
 
-	InstantReplaces _mutableInstantReplaces;
+	InstantReplaces _ownInstantReplaces;
+	const InstantReplaces *_instantReplaces = &_ownInstantReplaces;
 	bool _instantReplacesEnabled = true;
 
 	struct SystemTextReplaces {

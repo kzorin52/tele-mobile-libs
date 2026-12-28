@@ -2330,7 +2330,13 @@ void InputField::addContextMenuHook(ContextMenuHook hook) {
 }
 
 void InputField::setInstantReplaces(const InstantReplaces &replaces) {
-	_mutableInstantReplaces = replaces;
+	if (&replaces == &InstantReplaces::Default()) {
+		_ownInstantReplaces = {};
+		_instantReplaces = &replaces;
+	} else {
+		_ownInstantReplaces = replaces;
+		_instantReplaces = &_ownInstantReplaces;
+	}
 }
 
 void InputField::setInstantReplacesEnabled(
@@ -5070,7 +5076,7 @@ void InputField::inputMethodEventInner(QInputMethodEvent *e) {
 }
 
 const InstantReplaces &InputField::instantReplaces() const {
-	return _mutableInstantReplaces;
+	return *_instantReplaces;
 }
 
 bool InputField::processMarkdownReplaces(const QString &appended) {

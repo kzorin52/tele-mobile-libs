@@ -2575,6 +2575,9 @@ void ShapedItem::draw(
 // WHY: a path in the resources would reach fontconfig through Qt, and Pango,
 // unable to open it, may still prefer it to the file given to a map: it reads
 // the order of a face from FC_SPACING, not FC_ORDER (pangofc-fontmap.c).
+void ClearShapedLines() {
+}
+
 QString FontPath(const QString &path) {
 	const auto directory = Ui::Integration::Instance().fontsCacheFolder();
 	if (directory.isEmpty()) {

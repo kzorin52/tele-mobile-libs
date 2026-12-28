@@ -79,10 +79,27 @@ void Basic::stop() {
 	}
 }
 
+void Basic::sleepTill(crl::time when) {
+	Expects(ManagerInstance != nullptr);
+
+	if (!animating() || _sleepTill == when) {
+		return;
+	}
+	_sleepTill = when;
+	if (!ManagerInstance->_updating) {
+		ManagerInstance->schedule();
+	}
+}
+
 void Basic::restart() {
 	Expects(_started >= 0);
 
+	const auto slept = (_sleepTill != 0);
 	_started = crl::now();
+	sleepTill(0);
+	if (slept) {
+		ManagerInstance->_forceImmediateUpdate = true;
+	}
 
 	Ensures(_started >= 0);
 }
@@ -91,6 +108,7 @@ void Basic::markStarted() {
 	Expects(_started < 0);
 
 	_started = crl::now();
+	_sleepTill = 0;
 
 	Ensures(_started >= 0);
 }
@@ -112,7 +130,7 @@ Manager::Manager() {
 			return true;
 		}
 #ifdef Q_OS_IOS
-		if (!_active.empty()) {
+		if (!_active.empty() && !sleepingTill()) {
 			RequestDisplayFrame();
 		}
 #endif // Q_OS_IOS
@@ -194,6 +212,10 @@ void Manager::update() {
 
 	_lastUpdateTime = now;
 	const auto isFinished = [&](const ActiveBasicPointer &element) {
+		const auto raw = element.get();
+		if (raw && raw->_sleepTill > now) {
+			return false;
+		}
 		if (high > 0.
 			&& !(IsHighRate(element.get()) ? highDue : all)) {
 			return false;
@@ -215,6 +237,21 @@ void Manager::update() {
 			std::make_move_iterator(end(_starting)));
 		_starting.clear();
 	}
+}
+
+crl::time Manager::sleepingTill() const {
+	auto result = crl::time(0);
+	for (const auto &element : _active) {
+		const auto raw = element.get();
+		if (!raw) {
+			continue;
+		} else if (!raw->_sleepTill) {
+			return 0;
+		} else if (!result || raw->_sleepTill < result) {
+			result = raw->_sleepTill;
+		}
+	}
+	return result;
 }
 
 void Manager::updateQueued() {
@@ -244,6 +281,13 @@ void Manager::schedule() {
 		if (_forceImmediateUpdate) {
 			_forceImmediateUpdate = false;
 			updateQueued();
+		} else if (const auto till = sleepingTill()) {
+			const auto wait = till - crl::now();
+			if (wait > 0) {
+				_timerId = startTimer(wait, Qt::PreciseTimer);
+			} else {
+				updateQueued();
+			}
 		} else if (HighRateTick() > 0.) {
 			const auto wait = HighRateNext - float64(crl::now());
 			if (wait >= 0.5) {

@@ -97,6 +97,7 @@ private:
 	friend class SpoilerAnimationManager;
 
 	[[nodiscard]] bool repaint(crl::time now);
+	[[nodiscard]] crl::time nextUpdate() const;
 
 	const Fn<void()> _repaint;
 	crl::time _accumulated = 0;

@@ -88,6 +88,10 @@ public:
 		int scale,
 		bool ignoreDpr) const;
 
+	[[nodiscard]] const IconMask *mask() const {
+		return _mask;
+	}
+
 	~MonoIcon() {
 	}
 
@@ -171,6 +175,10 @@ public:
 	int width() const;
 	int height() const;
 
+	[[nodiscard]] const std::vector<MonoIcon> &parts() const {
+		return _parts;
+	}
+
 private:
 	void created();
 
@@ -228,6 +236,9 @@ public:
 
 	bool empty() const {
 		return _data->empty();
+	}
+	[[nodiscard]] const IconData *data() const {
+		return _data;
 	}
 	void reset() const {
 		if (_data) {
@@ -395,6 +406,7 @@ private:
 
 void ResetIcons();
 void DestroyIcons();
+void PreloadIcons(const std::vector<const Icon*> &icons);
 
 } // namespace internal
 } // namespace style

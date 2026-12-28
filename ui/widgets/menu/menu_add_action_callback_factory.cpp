@@ -91,4 +91,29 @@ MenuCallback CreateAddActionCallback(
 	return CreateAddActionCallback(menu.get());
 }
 
+bool FillsAnyActions(
+		not_null<QWidget*> parent,
+		const style::PopupMenu &st,
+		Fn<void(const MenuCallback&)> fill) {
+	{
+		const auto menu = base::make_unique_q<Ui::PopupMenu>(parent, st);
+		const auto real = CreateAddActionCallback(menu);
+		const auto first = std::make_shared<ItemBase*>(nullptr);
+		fill(MenuCallback([=](MenuCallback::Args args) -> ItemBase* {
+			if (!*first) {
+				*first = real(std::move(args));
+			}
+			return *first;
+		}));
+		if (!menu->empty()) {
+			return true;
+		} else if (!*first) {
+			return false;
+		}
+	}
+	const auto menu = base::make_unique_q<Ui::PopupMenu>(parent, st);
+	fill(CreateAddActionCallback(menu));
+	return !menu->empty();
+}
+
 } // namespace Ui::Menu

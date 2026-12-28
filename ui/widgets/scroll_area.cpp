@@ -7,6 +7,7 @@
 #include "ui/widgets/scroll_area.h"
 
 #include "ui/widgets/scroll_math.h"
+#include "ui/cached_shapes.h"
 #include "ui/painter.h"
 #include "ui/ui_phone_mode.h"
 #include "ui/ui_utility.h"
@@ -310,7 +311,10 @@ void ScrollBar::paintEvent(QPaintEvent *e) {
 	const auto radius = (_st->round < 0)
 		? (std::min(outer.width(), outer.height()) / 2.)
 		: _st->round;
-	if (radius) {
+	if (radius && _vertical && PhoneMode()) {
+		PaintCachedVerticalBar(p, outer, radius, bg);
+		PaintCachedVerticalBar(p, _bar, radius, bar);
+	} else if (radius) {
 		PainterHighQualityEnabler hq(p);
 		p.setBrush(bg);
 		p.drawRoundedRect(outer, radius, radius);

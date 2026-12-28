@@ -33,6 +33,7 @@ public:
 
 	void start();
 	void stop();
+	void sleepTill(crl::time when);
 
 	[[nodiscard]] crl::time started() const;
 	[[nodiscard]] bool animating() const;
@@ -52,6 +53,7 @@ private:
 	void markStopped();
 
 	crl::time _started = -1;
+	crl::time _sleepTill = 0;
 	Fn<bool(crl::time)> _callback;
 
 };
@@ -228,6 +230,7 @@ private:
 	void stop(not_null<Basic*> animation);
 
 	void schedule();
+	[[nodiscard]] crl::time sleepingTill() const;
 	void updateQueued();
 	void stopTimer();
 	not_null<const QObject*> delayedCallGuard() const;

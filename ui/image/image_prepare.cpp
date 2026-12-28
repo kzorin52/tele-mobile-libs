@@ -355,10 +355,26 @@ QImage EllipseMask(QSize size, double ratio) {
 	return result;
 }
 
+[[nodiscard]] std::array<QImage, 4> CachedCornersMask(int radius) {
+	constexpr auto kMaxRadius = 16;
+	if (radius <= 0 || radius > kMaxRadius) {
+		return CornersMask(radius);
+	}
+	thread_local auto Masks = std::array<
+		std::array<QImage, 4>,
+		kMaxRadius>();
+	auto &result = Masks[radius - 1];
+	if (result[0].isNull()
+		|| result[0].devicePixelRatio() != style::DevicePixelRatio()) {
+		result = CornersMask(radius);
+	}
+	return result;
+}
+
 std::array<QImage, 4> PrepareCorners(
 		int radius,
 		const style::color &color) {
-	auto result = CornersMask(radius);
+	auto result = CachedCornersMask(radius);
 	for (auto &image : result) {
 		style::colorizeImage(image, color->c, &image);
 	}

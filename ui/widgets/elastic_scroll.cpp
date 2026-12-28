@@ -7,6 +7,7 @@
 #include "ui/widgets/elastic_scroll.h"
 
 #include "ui/widgets/scroll_math.h"
+#include "ui/cached_shapes.h"
 #include "ui/painter.h"
 #include "ui/ui_phone_mode.h"
 #include "ui/ui_utility.h"
@@ -95,7 +96,9 @@ void ElasticScrollBar::refreshGeometry() {
 		hide();
 		return;
 	}
-	update();
+	const auto wasArea = _area;
+	const auto wasBar = _bar;
+	const auto wasHidden = isHidden();
 	const auto skip = _st.deltax;
 	const auto fullSkip = _st.deltat + _st.deltab;
 	const auto extSize = _vertical ? height() : width();
@@ -135,8 +138,14 @@ void ElasticScrollBar::refreshGeometry() {
 	_bar = _vertical
 		? QRect(_area.x(), _area.y() + cutFrom, _area.width(), cutBar)
 		: QRect(_area.x() + cutFrom, _area.y(), cutBar, _area.height());
-	if (isHidden()) {
+	if (wasHidden) {
 		show();
+	}
+	if (_vertical && PhoneMode() && _area == wasArea) {
+		update(wasBar);
+		update(_bar);
+	} else {
+		update();
 	}
 }
 
@@ -161,7 +170,9 @@ void ElasticScrollBar::toggle(bool shown, anim::type animated) {
 			_shown ? 1. : 0.,
 			_st.duration);
 	}
-	update();
+	if (changed || instant) {
+		update();
+	}
 }
 
 void ElasticScrollBar::toggleOver(bool over, anim::type animated) {
@@ -229,33 +240,6 @@ void ElasticScrollBar::updateState(ScrollState state) {
 	}
 }
 
-void ElasticScrollBar::paintRounded(
-		QPainter &p,
-		QRect rect,
-		float64 radius) const {
-	const auto cap = int(std::ceil(radius));
-	const auto ratio = p.device()->devicePixelRatio();
-	if (!PhoneMode()
-		|| !_vertical
-		|| rect.height() <= 4 * cap
-		|| rect.width() < 2 * radius
-		|| ratio != p.device()->devicePixelRatioF()) {
-		p.drawRoundedRect(rect, radius, radius);
-		return;
-	}
-	const auto top = QRect(rect.topLeft(), QSize(rect.width(), cap));
-	const auto bottom = top.translated(0, rect.height() - cap);
-	p.save();
-	p.setClipRect(top, Qt::IntersectClip);
-	p.drawRoundedRect(top.adjusted(0, 0, 0, 2 * cap), radius, radius);
-	p.restore();
-	p.save();
-	p.setClipRect(bottom, Qt::IntersectClip);
-	p.drawRoundedRect(bottom.adjusted(0, -2 * cap, 0, 0), radius, radius);
-	p.restore();
-	p.fillRect(rect.adjusted(0, cap, 0, -cap), p.brush());
-}
-
 void ElasticScrollBar::paintEvent(QPaintEvent *e) {
 	if (_bar.isEmpty() || _st.barHidden) {
 		hide();
@@ -281,12 +265,15 @@ void ElasticScrollBar::paintEvent(QPaintEvent *e) {
 	const auto radius = (_st.round < 0)
 		? (std::min(_area.width(), _area.height()) / 2.)
 		: _st.round;
-	if (radius) {
+	if (radius && _vertical && PhoneMode()) {
+		PaintCachedVerticalBar(p, _area, radius, bg);
+		PaintCachedVerticalBar(p, _bar, radius, bar);
+	} else if (radius) {
 		PainterHighQualityEnabler hq(p);
 		p.setBrush(bg);
-		paintRounded(p, _area, radius);
+		p.drawRoundedRect(_area, radius, radius);
 		p.setBrush(bar);
-		paintRounded(p, _bar, radius);
+		p.drawRoundedRect(_bar, radius, radius);
 	} else {
 		p.fillRect(_area, bg);
 		p.fillRect(_bar, bar);
@@ -1213,6 +1200,9 @@ int ElasticScroll::overscrollToAccumulated(int side, int overscroll) const {
 bool ElasticScroll::eventFilter(QObject *obj, QEvent *e) {
 	const auto result = RpWidget::eventFilter(obj, e);
 	if (obj == _widget.data()) {
+		if (_contentLayered && e->type() == QEvent::Move) {
+			_widget->setAttribute(Qt::WA_UpdatesDisabled, false);
+		}
 		if (filterOutTouchEvent(e)) {
 			return true;
 		} else if (e->type() == QEvent::Resize) {
@@ -1639,9 +1629,15 @@ void ElasticScroll::applyScrollTo(int position, bool synthMouseMove) {
 	const auto weak = base::make_weak(this);
 	_dirtyState = true;
 	const auto was = _widget->geometry();
+	if (_contentLayered) {
+		_widget->setAttribute(Qt::WA_UpdatesDisabled);
+	}
 	_widget->move(
 		_vertical ? _widget->x() : (-position - _contentBottomInset),
 		_vertical ? (-position - _contentBottomInset) : _widget->y());
+	if (weak && _contentLayered) {
+		_widget->setAttribute(Qt::WA_UpdatesDisabled, false);
+	}
 	if (weak) {
 		const auto now = _widget->geometry();
 		const auto wasFrom = _vertical ? was.y() : was.x();
@@ -1651,10 +1647,11 @@ void ElasticScroll::applyScrollTo(int position, bool synthMouseMove) {
 		const auto nowTill = nowFrom
 			+ (_vertical ? now.height() : now.width());
 		const auto mySize = _vertical ? height() : width();
-		if ((wasFrom > 0 && wasFrom < mySize)
-			|| (wasTill > 0 && wasTill < mySize)
-			|| (nowFrom > 0 && nowFrom < mySize)
-			|| (nowTill > 0 && nowTill < mySize)) {
+		if (!_contentLayered
+			&& ((wasFrom > 0 && wasFrom < mySize)
+				|| (wasTill > 0 && wasTill < mySize)
+				|| (nowFrom > 0 && nowFrom < mySize)
+				|| (nowTill > 0 && nowTill < mySize))) {
 			update();
 		}
 		if (_dirtyState) {
