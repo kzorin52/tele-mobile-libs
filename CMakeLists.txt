@@ -4,7 +4,27 @@
 # For license and copyright information please follow this link:
 # https://github.com/desktop-app/legal/blob/master/LEGAL
 
-if (APPLE AND NOT DESKTOP_APP_IOS AND NOT DESKTOP_APP_DISABLE_SWIFT6)
+if (DESKTOP_APP_IOS AND NOT DESKTOP_APP_DISABLE_SWIFT6)
+    set(CMAKE_Swift_COMPILER_TARGET arm64-apple-ios${CMAKE_OSX_DEPLOYMENT_TARGET})
+    if (CMAKE_OSX_SYSROOT MATCHES "[Ss]imulator")
+        string(APPEND CMAKE_Swift_COMPILER_TARGET -simulator)
+    endif()
+    enable_language(Swift)
+
+    set(CMAKE_Swift_LANGUAGE_VERSION 6)
+    set(CMAKE_Swift_COMPILATION_MODE wholemodule)
+
+    get_filename_component(src_loc . REALPATH)
+
+    add_library(lib_translate STATIC
+        translate_provider_ios_swift.swift
+    )
+
+    target_include_directories(lib_translate
+    PUBLIC
+        ${src_loc}
+    )
+elseif (APPLE AND NOT DESKTOP_APP_IOS AND NOT DESKTOP_APP_DISABLE_SWIFT6)
     if (CMAKE_GENERATOR MATCHES "Ninja" AND DESKTOP_APP_MAC_ARCH)
         set(CMAKE_OSX_ARCHITECTURES "${DESKTOP_APP_MAC_ARCH}")
     endif()
