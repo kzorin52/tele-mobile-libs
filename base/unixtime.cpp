@@ -8,6 +8,8 @@
 
 #include <QDateTime>
 #include <QReadWriteLock>
+#include <array>
+#include <chrono>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -22,6 +24,28 @@ namespace unixtime {
 namespace {
 
 constexpr auto kIgnoreTimeDifference = TimeId(3);
+constexpr auto kLocalTimeValid = std::chrono::seconds(1);
+constexpr auto kParsedCount = 16;
+
+struct LocalTimeCache {
+	struct Parsed {
+		qint64 value = 0;
+		QDateTime result;
+	};
+	std::chrono::steady_clock::time_point till;
+	std::array<Parsed, kParsedCount> parsed;
+	QDate today;
+};
+
+[[nodiscard]] LocalTimeCache &LocalTime() {
+	thread_local auto result = LocalTimeCache();
+	const auto now = std::chrono::steady_clock::now();
+	if (now >= result.till) {
+		result = LocalTimeCache();
+		result.till = now + kLocalTimeValid;
+	}
+	return result;
+}
 
 std::atomic<bool> ValueUpdated/* = false*/;
 std::atomic<TimeId> ValueShift/* = 0*/;
@@ -179,9 +203,24 @@ rpl::producer<> updates() {
 }
 
 QDateTime parse(TimeId value) {
-	return (value > 0)
-		? QDateTime::fromSecsSinceEpoch(value - ValueShift)
-		: QDateTime();
+	if (value <= 0) {
+		return QDateTime();
+	}
+	const auto unshifted = qint64(value - ValueShift);
+	auto &entry = LocalTime().parsed[uint64(unshifted) % kParsedCount];
+	if (entry.value != unshifted || entry.result.isNull()) {
+		entry.value = unshifted;
+		entry.result = QDateTime::fromSecsSinceEpoch(unshifted);
+	}
+	return entry.result;
+}
+
+QDate today() {
+	auto &cache = LocalTime();
+	if (cache.today.isNull()) {
+		cache.today = QDate::currentDate();
+	}
+	return cache.today;
 }
 
 TimeId serialize(const QDateTime &date) {

@@ -8,6 +8,7 @@
 
 #include "base/basic_types.h"
 
+class QDate;
 class QDateTime;
 
 namespace base {
@@ -21,6 +22,7 @@ void update(TimeId now, bool force = false);
 
 [[nodiscard]] QDateTime parse(TimeId value);
 [[nodiscard]] TimeId serialize(const QDateTime &date);
+[[nodiscard]] QDate today();
 
 [[nodiscard]] bool http_valid();
 [[nodiscard]] TimeId http_now();
