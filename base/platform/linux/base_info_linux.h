@@ -37,5 +37,6 @@ inline bool IsMac10_15OrGreater() { return false; }
 inline bool IsMac11_0OrGreater() { return false; }
 inline bool IsMac26_0OrGreater() { return false; }
 inline bool MetalSupported() { return false; }
+inline constexpr bool IsIOS() { return false; }
 
 } // namespace Platform

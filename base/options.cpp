@@ -203,6 +203,8 @@ bool BasicOption::relevant() const {
 	return scopeFlags & windows;
 #elif defined Q_OS_MACOS // Q_OS_WIN
 	return scopeFlags & macos;
+#elif defined Q_OS_IOS // Q_OS_WIN || Q_OS_MACOS
+	return (scopeFlags == (windows | macos | linux));
 #else // Q_OS_MACOS || Q_OS_WIN
 	return scopeFlags & linux;
 #endif // Q_OS_MACOS || Q_OS_WIN

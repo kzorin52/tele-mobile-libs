@@ -11,7 +11,7 @@
 
 #ifdef Q_OS_WIN
 #include <windows.h>
-#elif defined Q_OS_MACOS
+#elif defined Q_OS_MACOS || defined Q_OS_IOS
 #include <mach/mach_time.h>
 #else
 #include <time.h>
@@ -57,7 +57,7 @@ MsgIdManager GlobalMsgIdManager;
 	LARGE_INTEGER li;
 	QueryPerformanceFrequency(&li);
 	return float64(0xFFFF0000L) / float64(li.QuadPart);
-#elif defined Q_OS_MACOS // Q_OS_WIN
+#elif defined Q_OS_MACOS || defined Q_OS_IOS // Q_OS_WIN
 	mach_timebase_info_data_t tb = { 0, 0 };
 	mach_timebase_info(&tb);
 	const auto frequency = (float64(tb.numer) / tb.denom) / 1000000.;
@@ -74,6 +74,8 @@ MsgIdManager GlobalMsgIdManager;
 	return li.QuadPart;
 #elif defined Q_OS_MACOS // Q_OS_WIN
 	return mach_absolute_time();
+#elif defined Q_OS_IOS // Q_OS_WIN || Q_OS_MACOS
+	return mach_continuous_time();
 #else // Q_OS_MACOS || Q_OS_WIN
 	timespec ts;
 	clock_gettime(CLOCK_MONOTONIC, &ts);

@@ -62,6 +62,8 @@ enum class OutdateReason {
 [[nodiscard]] bool IsMac26_0OrGreater();
 [[nodiscard]] bool MetalSupported();
 
+[[nodiscard]] constexpr bool IsIOS();
+
 [[nodiscard]] constexpr bool IsLinux();
 [[nodiscard]] bool IsX11();
 [[nodiscard]] bool IsWayland();
@@ -80,6 +82,8 @@ void Finish();
 #include "base/platform/win/base_info_win.h"
 #elif defined Q_OS_MACOS // Q_OS_WIN
 #include "base/platform/mac/base_info_mac.h"
-#else // Q_OS_WIN || Q_OS_MACOS
+#elif defined Q_OS_IOS // Q_OS_WIN || Q_OS_MACOS
+#include "base/platform/ios/base_info_ios.h"
+#else // Q_OS_WIN || Q_OS_MACOS || Q_OS_IOS
 #include "base/platform/linux/base_info_linux.h"
-#endif // else for Q_OS_WIN || Q_OS_MACOS
+#endif // else for Q_OS_WIN || Q_OS_MACOS || Q_OS_IOS

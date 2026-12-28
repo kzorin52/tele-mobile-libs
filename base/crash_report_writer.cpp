@@ -18,9 +18,9 @@
 #include <new>
 #include <mutex>
 
-#if !defined Q_OS_MACOS || defined MAC_USE_BREAKPAD
+#if !defined Q_OS_IOS && (!defined Q_OS_MACOS || defined MAC_USE_BREAKPAD)
 #define USE_BREAKPAD
-#endif // !Q_OS_MACOS || MAC_USE_BREAKPAD
+#endif // !Q_OS_IOS && (!Q_OS_MACOS || MAC_USE_BREAKPAD)
 
 // see https://blog.inventic.eu/2012/08/qt-and-google-breakpad/
 #ifdef Q_OS_WIN
@@ -48,6 +48,12 @@
 #else // USE_BREAKPAD
 #include <client/crashpad_client.h>
 #endif // USE_BREAKPAD
+
+#elif defined Q_OS_IOS // Q_OS_WIN || Q_OS_MACOS
+
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #else // Q_OS_MACOS
 
@@ -105,6 +111,8 @@ const char *PlatformString() {
 		return "MacAppStore";
 	} else if (Platform::IsMac()) {
 		return "MacOS";
+	} else if (Platform::IsIOS()) {
+		return "iOS";
 	} else if (Platform::IsLinux()) {
 		return "Linux";
 	}
@@ -243,7 +251,9 @@ void SignalHandler(int signum, siginfo_t *info, void *ucontext) {
 	ReportingThreadId = nullptr;
 }
 
-bool SetSignalHandlers = Platform::IsLinux() || Platform::IsMac();
+bool SetSignalHandlers = Platform::IsLinux()
+	|| Platform::IsMac()
+	|| Platform::IsIOS();
 bool CrashLogged = false;
 
 #ifdef USE_BREAKPAD
@@ -425,7 +435,7 @@ void CrashReportWriter::startCatching() {
 			false)) { // asynchronous_start
 	}
 #endif // USE_BREAKPAD
-#else
+#elif !defined Q_OS_IOS
 	BreakpadExceptionHandler = new google_breakpad::ExceptionHandler(
 		google_breakpad::MinidumpDescriptor(QFile::encodeName(_path).toStdString()),
 		/*FilterCallback*/ 0,

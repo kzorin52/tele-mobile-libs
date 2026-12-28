@@ -17,6 +17,23 @@ get_filename_component(src_loc . REALPATH)
 target_precompile_headers(lib_base PRIVATE $<$<COMPILE_LANGUAGE:CXX,OBJCXX>:${src_loc}/base/base_pch.h>)
 nice_target_sources(lib_base ${src_loc}
 PRIVATE
+    base/platform/ios/base_battery_saving_ios.mm
+    base/platform/ios/base_file_utilities_ios.mm
+    base/platform/ios/base_global_shortcuts_ios.mm
+    base/platform/ios/base_haptic_ios.mm
+    base/platform/ios/base_info_ios.h
+    base/platform/ios/base_info_ios.mm
+    base/platform/ios/base_last_input_ios.mm
+    base/platform/ios/base_layout_switch_ios.mm
+    base/platform/ios/base_network_reachability_ios.mm
+    base/platform/ios/base_power_save_blocker_ios.mm
+    base/platform/ios/base_process_ios.mm
+    base/platform/ios/base_screen_reader_state_ios.h
+    base/platform/ios/base_screen_reader_state_ios.mm
+    base/platform/ios/base_system_media_controls_ios.mm
+    base/platform/ios/base_system_unlock_ios.mm
+    base/platform/ios/base_url_scheme_ios.mm
+    base/platform/ios/base_utilities_ios.h
     base/platform/linux/base_battery_saving_linux.cpp
     base/platform/linux/base_battery_saving_linux.h
     base/platform/linux/base_file_utilities_linux.cpp
