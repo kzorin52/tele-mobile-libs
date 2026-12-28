@@ -8,6 +8,9 @@
 
 #include "webview/webview_interface.h"
 #include "ui/widgets/separate_panel.h"
+#ifdef DESKTOP_APP_MOBILE
+#include "webview/webview_dialog_mobile.h"
+#endif // DESKTOP_APP_MOBILE
 #include "ui/widgets/labels.h"
 #include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/buttons.h"
@@ -45,7 +48,8 @@ std::vector<Fn<void()>> BlockingPopupFinishCallbacks;
 struct AsyncPopupState {
 	PopupResult result;
 	Fn<void(PopupResult)> done;
-	base::unique_qptr<Ui::SeparatePanel> widget;
+	base::unique_qptr<Ui::RpWidget> widget;
+	Fn<void()> hide;
 	bool closeRequested = false;
 	bool finished = false;
 };
@@ -93,6 +97,7 @@ struct AsyncPopupState {
 	return (++PopupsShownQuickly > kPopupsQuicklyLimit);
 }
 
+#ifndef DESKTOP_APP_MOBILE
 [[nodiscard]] base::unique_qptr<Ui::SeparatePanel> CreatePopupPanel(
 		const PopupArgs &args,
 		QWidget *parent,
@@ -241,6 +246,7 @@ struct AsyncPopupState {
 	raw->showInner(std::move(layout));
 	return panel;
 }
+#endif // !DESKTOP_APP_MOBILE
 
 void FlushBlockingPopupFinishCallbacks() {
 	if (InBlockingPopupLoop || BlockingPopupFinishCallbacks.empty()) {
@@ -321,7 +327,7 @@ PopupResult ShowBlockingPopup(PopupArgs &&args) {
 
 	QEventLoop loop;
 	auto running = true;
-	auto widget = base::unique_qptr<Ui::SeparatePanel>();
+	auto widget = base::unique_qptr<Ui::RpWidget>();
 	const auto finish = [&] {
 		if (running) {
 			running = false;
@@ -332,7 +338,11 @@ PopupResult ShowBlockingPopup(PopupArgs &&args) {
 	Ui::Integration::Instance().forcePopupMenuHideRequests(
 	) | rpl::on_next([&] {
 		if (widget) {
-			widget->hideForStacking();
+#ifdef DESKTOP_APP_MOBILE
+			widget->hide();
+#else // DESKTOP_APP_MOBILE
+			static_cast<Ui::SeparatePanel*>(widget.get())->hideForStacking();
+#endif // DESKTOP_APP_MOBILE
 		}
 		finish();
 	}, lifetime);
@@ -340,10 +350,16 @@ PopupResult ShowBlockingPopup(PopupArgs &&args) {
 		if (!running) {
 			return;
 		}
-		widget = CreatePopupPanel(args, args.parent, true, &result);
-		const auto raw = widget.get();
+#ifdef DESKTOP_APP_MOBILE
+		widget = ShowMobilePopup(args, &result, finish).widget;
+		QObject::connect(widget.get(), &QObject::destroyed, finish);
+#else // DESKTOP_APP_MOBILE
+		auto panel = CreatePopupPanel(args, args.parent, true, &result);
+		const auto raw = panel.get();
+		widget = std::move(panel);
 		QObject::connect(raw, &QObject::destroyed, finish);
 		raw->closeEvents() | rpl::on_next(finish, raw->lifetime());
+#endif // DESKTOP_APP_MOBILE
 	});
 	loop.exec(QEventLoop::DialogExec);
 	widget = nullptr;
@@ -395,27 +411,47 @@ Fn<void()> ShowPopupAsync(
 			FinishAsyncPopup(state, false);
 			return;
 		}
-		state->widget = CreatePopupPanel(
+#ifdef DESKTOP_APP_MOBILE
+		auto mobile = ShowMobilePopup(popup, &state->result, [state] {
+			FinishAsyncPopup(state, true);
+		});
+		const auto raw = mobile.widget.get();
+		if (parent) {
+			QObject::connect(
+				parent.data(),
+				&QObject::destroyed,
+				raw,
+				&QObject::deleteLater);
+		}
+		state->widget = std::move(mobile.widget);
+		state->hide = std::move(mobile.hide);
+#else // DESKTOP_APP_MOBILE
+		auto panel = CreatePopupPanel(
 			popup,
 			parent.data(),
 			modal,
 			&state->result);
-		const auto raw = state->widget.get();
-		QObject::connect(raw, &QObject::destroyed, [state] {
-			FinishAsyncPopup(state, false);
-		});
+		const auto raw = panel.get();
+		state->widget = std::move(panel);
+		state->hide = [=] {
+			raw->hideGetDuration();
+		};
 		raw->closeEvents(
 		) | rpl::on_next([state] {
 			FinishAsyncPopup(state, true);
 		}, raw->lifetime());
+#endif // DESKTOP_APP_MOBILE
+		QObject::connect(raw, &QObject::destroyed, [state] {
+			FinishAsyncPopup(state, false);
+		});
 		if (state->closeRequested) {
-			raw->hideGetDuration();
+			state->hide();
 		}
 	});
 	return [weak = std::weak_ptr(state)] {
 		if (const auto state = weak.lock()) {
 			if (state->widget) {
-				state->widget->hideGetDuration();
+				state->hide();
 			} else {
 				state->closeRequested = true;
 			}

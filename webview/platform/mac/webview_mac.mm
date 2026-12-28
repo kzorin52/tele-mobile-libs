@@ -20,9 +20,12 @@
 #include <rpl/rpl.h>
 
 #include <QtCore/QUrl>
-#include <QtGui/QDesktopServices>
 #include <QtGui/QWindow>
 #include <QtWidgets/QWidget>
+
+#ifdef Q_OS_IOS
+#include "webview/platform/ios/webview_ios.h"
+#endif // Q_OS_IOS
 
 #import <Foundation/Foundation.h>
 #import <WebKit/WebKit.h>
@@ -206,35 +209,30 @@ void DisableClipboardReading(WKPreferences *preferences) {
 // WHY: WebKit throws when a media decision handler is released uncalled,
 // and the popup drops its answer when the panel dies first, so the last
 // copy of an unanswered decision denies.
-class PermissionDecision final {
+template <typename Result>
+class Decision final {
 public:
-	explicit PermissionDecision(std::function<void(bool)> callback);
-	~PermissionDecision();
+	explicit Decision(std::function<void(Result)> callback)
+	: _callback(std::move(callback)) {
+	}
+	~Decision() {
+		resolve(Result());
+	}
 
-	void resolve(bool allowed);
+	void resolve(Result result) {
+		if (const auto callback = base::take(_callback)) {
+			callback(std::move(result));
+		}
+	}
 
 private:
-	std::function<void(bool)> _callback;
+	std::function<void(Result)> _callback;
 
 };
 
-PermissionDecision::PermissionDecision(std::function<void(bool)> callback)
-: _callback(std::move(callback)) {
-}
-
-PermissionDecision::~PermissionDecision() {
-	resolve(false);
-}
-
-void PermissionDecision::resolve(bool allowed) {
-	if (const auto callback = base::take(_callback)) {
-		callback(allowed);
-	}
-}
-
 [[nodiscard]] std::function<void(bool)> AnswerOnce(
 		std::function<void(bool)> callback) {
-	const auto decision = std::make_shared<PermissionDecision>(
+	const auto decision = std::make_shared<Decision<bool>>(
 		std::move(callback));
 	return [=](bool allowed) {
 		decision->resolve(allowed);
@@ -295,6 +293,11 @@ void PermissionDecision::resolve(bool allowed) {
 }
 
 - (id) initWithMessageHandler:(std::function<void(Webview::Message)>)messageHandler navigationPolicyHandler:(std::function<bool(std::string,bool)>)navigationPolicyHandler navigationStartHandler:(std::function<void()>)navigationStartHandler navigationDoneHandler:(std::function<void(bool)>)navigationDoneHandler dialogHandler:(std::function<Webview::DialogResult(Webview::DialogArgs)>)dialogHandler dataRequested:(std::function<void(id<WKURLSchemeTask>,bool)>)dataRequested permissionRequested:(PermissionRequested)permissionRequested updateStates:(std::function<void()>)updateStates dataDomain:(std::string)dataDomain dataRequestRedirectHost:(std::string)dataRequestRedirectHost restricted:(BOOL)restricted;
+- (void) setAsyncDialogHandler:(Webview::AsyncDialogHandler)handler;
+#ifdef Q_OS_IOS
+- (void) setProxy:(const Webview::ProxySettings &)proxy;
+#endif // Q_OS_IOS
+- (void) showDialog:(Webview::DialogArgs)args done:(std::function<void(Webview::DialogResult)>)done;
 - (void) userContentController:(WKUserContentController *)userContentController didReceiveScriptMessage:(WKScriptMessage *)message;
 - (void) webView:(WKWebView *)webView decidePolicyForNavigationAction:(WKNavigationAction *)navigationAction decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler;
 - (void) observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary<NSKeyValueChangeKey,id> *)change context:(void *)context;
@@ -303,7 +306,9 @@ void PermissionDecision::resolve(bool allowed) {
 - (void) webView:(WKWebView *)webView didFailNavigation:(WKNavigation *)navigation withError:(NSError *)error;
 - (void) navigationDone:(BOOL)success;
 - (nullable WKWebView *)webView:(WKWebView *)webView createWebViewWithConfiguration:(WKWebViewConfiguration *)configuration forNavigationAction:(WKNavigationAction *)navigationAction windowFeatures:(WKWindowFeatures *)windowFeatures;
+#ifndef Q_OS_IOS
 - (void) webView:(WKWebView *)webView runOpenPanelWithParameters:(WKOpenPanelParameters *)parameters initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(NSArray<NSURL *> * _Nullable URLs))completionHandler;
+#endif // !Q_OS_IOS
 - (void) webView:(WKWebView *)webView runJavaScriptAlertPanelWithMessage:(NSString *)message initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(void))completionHandler;
 - (void) webView:(WKWebView *)webView runJavaScriptConfirmPanelWithMessage:(NSString *)message initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(BOOL result))completionHandler;
 - (void) webView:(WKWebView *)webView runJavaScriptTextInputPanelWithPrompt:(NSString *)prompt defaultText:(NSString *)defaultText initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(NSString *result))completionHandler;
@@ -332,6 +337,7 @@ void PermissionDecision::resolve(bool allowed) {
 	std::function<void()> _navigationStartHandler;
 	std::function<void(bool)> _navigationDoneHandler;
 	std::function<Webview::DialogResult(Webview::DialogArgs)> _dialogHandler;
+	Webview::AsyncDialogHandler _asyncDialogHandler;
 	std::function<void(id<WKURLSchemeTask> task, bool started)> _dataRequested;
 	PermissionRequested _permissionRequested;
 	std::function<void()> _updateStates;
@@ -369,6 +375,37 @@ void PermissionDecision::resolve(bool allowed) {
 	return self;
 }
 
+#ifdef Q_OS_IOS
+- (void) setProxy:(const Webview::ProxySettings &)proxy {
+	if (!_redirectSession) {
+		return;
+	}
+	NSURLSessionConfiguration *configuration = _redirectSession.configuration;
+	configuration.proxyConfigurations = Webview::ProxyConfigurations(proxy);
+	[_redirectSession invalidateAndCancel];
+	[_redirectSession release];
+	_redirectSession = [[NSURLSession
+		sessionWithConfiguration:configuration
+		delegate:_redirectDelegate
+		delegateQueue:nil] retain];
+}
+#endif // Q_OS_IOS
+
+- (void) setAsyncDialogHandler:(Webview::AsyncDialogHandler)handler {
+	_asyncDialogHandler = std::move(handler);
+}
+
+- (void) showDialog:(Webview::DialogArgs)args done:(std::function<void(Webview::DialogResult)>)done {
+	const auto decision = std::make_shared<Decision<Webview::DialogResult>>(
+		std::move(done));
+	const auto resolve = [=](Webview::DialogResult result) {
+		decision->resolve(std::move(result));
+	};
+	if (!_asyncDialogHandler || !_asyncDialogHandler(args, resolve)) {
+		resolve(_dialogHandler(std::move(args)));
+	}
+}
+
 - (void) userContentController:(WKUserContentController *)userContentController
 	   didReceiveScriptMessage:(WKScriptMessage *)message {
 	if (!message.frameInfo.isMainFrame) {
@@ -403,7 +440,7 @@ void PermissionDecision::resolve(bool allowed) {
 	}
 	if (newWindow) {
 		if (_navigationPolicyHandler && _navigationPolicyHandler(url, true)) {
-			QDesktopServices::openUrl(QString::fromUtf8(url));
+			Webview::OpenExternalUrl(QString::fromUtf8(url));
 		}
 		decisionHandler(WKNavigationActionPolicyCancel);
 	} else {
@@ -456,11 +493,12 @@ void PermissionDecision::resolve(bool allowed) {
 	NSString *string = [[[navigationAction request] URL] absoluteString];
 	const auto url = [string UTF8String];
 	if (_navigationPolicyHandler && _navigationPolicyHandler(url, true)) {
-		QDesktopServices::openUrl(QString::fromUtf8(url));
+		Webview::OpenExternalUrl(QString::fromUtf8(url));
 	}
 	return nil;
 }
 
+#ifndef Q_OS_IOS
 - (void) webView:(WKWebView *)webView runOpenPanelWithParameters:(WKOpenPanelParameters *)parameters initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(NSArray<NSURL *> * _Nullable URLs))completionHandler {
 	if (_restricted) {
 		completionHandler(nil);
@@ -485,6 +523,7 @@ void PermissionDecision::resolve(bool allowed) {
 	}];
 
 }
+#endif // !Q_OS_IOS
 
 - (void) webView:(WKWebView *)webView runJavaScriptAlertPanelWithMessage:(NSString *)message initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(void))completionHandler {
 	if (_restricted) {
@@ -494,12 +533,15 @@ void PermissionDecision::resolve(bool allowed) {
 	auto text = [message UTF8String];
 	auto uri = [[[frame request] URL] absoluteString];
 	auto url = [uri UTF8String];
-	const auto result = _dialogHandler(Webview::DialogArgs{
+	void (^handler)(void) = [completionHandler copy];
+	[self showDialog:Webview::DialogArgs{
 		.type = Webview::DialogType::Alert,
 		.text = text,
 		.url = url,
-	});
-	completionHandler();
+	} done:[handler](Webview::DialogResult) {
+		handler();
+		[handler release];
+	}];
 }
 
 - (void) webView:(WKWebView *)webView runJavaScriptConfirmPanelWithMessage:(NSString *)message initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(BOOL result))completionHandler {
@@ -510,12 +552,15 @@ void PermissionDecision::resolve(bool allowed) {
 	auto text = [message UTF8String];
 	auto uri = [[[frame request] URL] absoluteString];
 	auto url = [uri UTF8String];
-	const auto result = _dialogHandler(Webview::DialogArgs{
+	void (^handler)(BOOL) = [completionHandler copy];
+	[self showDialog:Webview::DialogArgs{
 		.type = Webview::DialogType::Confirm,
 		.text = text,
 		.url = url,
-	});
-	completionHandler(result.accepted ? YES : NO);
+	} done:[handler](Webview::DialogResult result) {
+		handler(result.accepted ? YES : NO);
+		[handler release];
+	}];
 }
 
 - (void) webView:(WKWebView *)webView runJavaScriptTextInputPanelWithPrompt:(NSString *)prompt defaultText:(NSString *)defaultText initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(NSString *result))completionHandler {
@@ -527,17 +572,18 @@ void PermissionDecision::resolve(bool allowed) {
 	auto value = [defaultText UTF8String];
 	auto uri = [[[frame request] URL] absoluteString];
 	auto url = [uri UTF8String];
-	const auto result = _dialogHandler(Webview::DialogArgs{
+	void (^handler)(NSString *) = [completionHandler copy];
+	[self showDialog:Webview::DialogArgs{
 		.type = Webview::DialogType::Prompt,
-		.value = value,
+		.value = value ? value : "",
 		.text = text,
 		.url = url,
-	});
-	if (result.accepted) {
-		completionHandler([NSString stringWithUTF8String:result.text.c_str()]);
-	} else {
-		completionHandler(nil);
-	}
+	} done:[handler](Webview::DialogResult result) {
+		handler(result.accepted
+			? [NSString stringWithUTF8String:result.text.c_str()]
+			: nil);
+		[handler release];
+	}];
 }
 
 - (void) webView:(WKWebView *)webView requestMediaCapturePermissionForOrigin:(WKSecurityOrigin *)origin initiatedByFrame:(WKFrameInfo *)frame type:(WKMediaCaptureType)type decisionHandler:(void (^)(WKPermissionDecision decision))decisionHandler {
@@ -914,14 +960,17 @@ Instance::Instance(Config config) {
 		configuration.allowsAirPlayForMediaPlayback = NO;
 		DisableRestrictedEngineFeatures(configuration);
 	}
-#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 140000
+#ifdef Q_OS_IOS
+	PrepareConfiguration(configuration);
+#endif // Q_OS_IOS
+#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 140000 || defined Q_OS_IOS
 	if (restricted && config.mode == WindowMode::Hidden) {
 		if (@available(macOS 14.0, *)) {
 			configuration.preferences.inactiveSchedulingPolicy
 				= WKInactiveSchedulingPolicyNone;
 		}
 	}
-#endif // __MAC_OS_X_VERSION_MAX_ALLOWED >= 140000
+#endif // __MAC_OS_X_VERSION_MAX_ALLOWED >= 140000 || Q_OS_IOS
 	DisableClipboardReading(configuration.preferences);
 	const auto updateStates = [=] {
 		updateHistoryStates();
@@ -930,6 +979,7 @@ Instance::Instance(Config config) {
 		? [RestrictedHandler alloc]
 		: [Handler alloc];
 	_handler = [handler initWithMessageHandler:config.messageHandler navigationPolicyHandler:config.navigationPolicyHandler navigationStartHandler:config.navigationStartHandler navigationDoneHandler:config.navigationDoneHandler dialogHandler:config.dialogHandler dataRequested:handleDataRequest permissionRequested:handlePermissionRequest updateStates:updateStates dataDomain:_dataDomain dataRequestRedirectHost:std::move(config.dataRequestRedirectHost) restricted:restricted];
+	[_handler setAsyncDialogHandler:std::move(config.asyncDialogHandler)];
 	_dataRequestHandler = std::move(config.dataRequestHandler);
 	_permissionHandler = std::move(config.permissionHandler);
 	[configuration setURLSchemeHandler:_handler forURLScheme:stdToNS(_dataProtocol)];
@@ -942,7 +992,18 @@ Instance::Instance(Config config) {
 			}
 		}
 	}
+#ifdef Q_OS_IOS
+	configuration.websiteDataStore.proxyConfigurations
+		= ProxyConfigurations(config.proxy);
+	[_handler setProxy:config.proxy];
+	if (config.mode != WindowMode::Hidden) {
+		WatchActivity(_manager, std::move(config.activityHandler));
+	}
+	_webview = [[WKWebView alloc] initWithFrame:CGRectZero configuration:configuration];
+	PrepareView(_webview);
+#else // Q_OS_IOS
 	_webview = [[WKWebView alloc] initWithFrame:NSZeroRect configuration:configuration];
+#endif // Q_OS_IOS
 	if (@available(macOS 13.3, *)) {
 		_webview.inspectable = debug ? YES : NO;
 	}
@@ -980,10 +1041,7 @@ window.external = {
 
 Instance::~Instance() {
 	invalidate_weak_ptrs(this);
-	if (_eventMonitor) {
-		[NSEvent removeMonitor:_eventMonitor];
-		_eventMonitor = nil;
-	}
+	setInteractionHandler(nullptr);
 	base::take(_window);
 	base::take(_widget);
 	[_manager removeScriptMessageHandlerForName:@"external"];
@@ -1436,9 +1494,15 @@ void Instance::eval(std::string js) {
 }
 
 void Instance::focus() {
+#ifdef Q_OS_IOS
+	[_webview becomeFirstResponder];
+#endif // Q_OS_IOS
 }
 
 void Instance::setInteractionHandler(Fn<void()> handler) {
+#ifdef Q_OS_IOS
+	WatchInteraction(_webview, std::move(handler));
+#else // Q_OS_IOS
 	if (_eventMonitor) {
 		[NSEvent removeMonitor:_eventMonitor];
 		_eventMonitor = nil;
@@ -1462,6 +1526,7 @@ void Instance::setInteractionHandler(Fn<void()> handler) {
 		}
 		return event;
 	}];
+#endif // Q_OS_IOS
 }
 
 QWidget *Instance::widget() {
@@ -1478,10 +1543,14 @@ auto Instance::navigationHistoryState()
 }
 
 void Instance::setOpaqueBg(QColor opaqueBg) {
+#ifdef Q_OS_IOS
+	SetTransparentBackground(_webview);
+#else // Q_OS_IOS
 	if (@available(macOS 12.0, *)) {
 		[_webview setValue: @NO forKey: @"drawsBackground"];
 		[_webview setUnderPageBackgroundColor:[NSColor clearColor]];
 	}
+#endif // Q_OS_IOS
 }
 
 } // namespace

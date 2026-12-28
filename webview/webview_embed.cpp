@@ -20,7 +20,9 @@
 #include <QtCore/QJsonDocument>
 #include <QtCore/QTemporaryDir>
 #include <QtCore/QUrl>
+#include <QtGui/QDesktopServices>
 #include <QtGui/QWindow>
+#include <QtWidgets/QApplication>
 #include <QtWidgets/QWidget>
 
 #include <charconv>
@@ -41,6 +43,26 @@ base::options::toggle OptionWebviewLegacyEdge({
 	.scope = base::options::windows,
 	.restartRequired = true,
 });
+
+std::function<ProxySettings()> ProxyProvider;
+std::function<void()> ActivityHandler;
+std::function<bool(const QUrl &url)> ExternalUrlFilter;
+
+void NotifyActivity() {
+	if (ActivityHandler) {
+		base::Integration::Instance().enterFromEventLoop([] {
+			ActivityHandler();
+		});
+	}
+}
+
+void ClosePopups() {
+	while (const auto popup = QApplication::activePopupWidget()) {
+		if (!popup->close()) {
+			break;
+		}
+	}
+}
 
 struct RestrictedContent {
 	QByteArray policy;
@@ -188,9 +210,16 @@ bool Window::createWebView(QWidget *parent, const WindowConfig &config) {
 		.restrictedOrigin = config.restrictedOrigin.toStdString(),
 		.restrictedContentSecurityPolicy
 			= restrictedContent.policy.toStdString(),
+		.proxy = ((!restricted && ProxyProvider)
+			? ProxyProvider()
+			: ProxySettings()),
+		.activityHandler = NotifyActivity,
 	});
 	if (_webview && restricted) {
 		_webview->initAllFrames(restrictedContent.script.toStdString());
+	}
+	if (_webview && ::Platform::IsMobile()) {
+		setInteractionHandler(nullptr);
 	}
 	return (_webview != nullptr);
 }
@@ -320,9 +349,15 @@ void Window::setInteractionHandler(Fn<void()> handler) {
 	_interactionHandler = std::move(handler);
 	if (_webview) {
 		_webview->setInteractionHandler([=] {
-			if (_interactionHandler) {
+			if (_interactionHandler || ::Platform::IsMobile()) {
 				base::Integration::Instance().enterFromEventLoop([&] {
-					_interactionHandler();
+					if (::Platform::IsMobile()) {
+						NotifyActivity();
+						ClosePopups();
+					}
+					if (_interactionHandler) {
+						_interactionHandler();
+					}
 				});
 			}
 		});
@@ -519,13 +554,18 @@ AsyncDialogHandler Window::asyncDialogHandler() const {
 	return [=](
 			DialogArgs args,
 			std::function<void(DialogResult)> done) {
-		if (!_asyncDialogHandler) {
+		if (!_asyncDialogHandler && !::Platform::IsMobile()) {
 			return false;
 		}
 		auto result = false;
 		base::Integration::Instance().enterFromEventLoop([&] {
 			args.parent = widget();
-			result = _asyncDialogHandler(std::move(args), std::move(done));
+			if (_asyncDialogHandler) {
+				result = _asyncDialogHandler(std::move(args), std::move(done));
+			} else {
+				DefaultDialogHandlerAsync(std::move(args), std::move(done));
+				result = true;
+			}
 		});
 		return result;
 	};
@@ -549,6 +589,24 @@ Fn<DataResult(DataRequest)> Window::dataRequestHandler() const {
 			? _dataRequestHandler(std::move(request))
 			: DataResult::Failed;
 	};
+}
+
+void SetProxyProvider(std::function<ProxySettings()> provider) {
+	ProxyProvider = std::move(provider);
+}
+
+void SetActivityHandler(std::function<void()> handler) {
+	ActivityHandler = std::move(handler);
+}
+
+void SetExternalUrlFilter(std::function<bool(const QUrl &url)> filter) {
+	ExternalUrlFilter = std::move(filter);
+}
+
+void OpenExternalUrl(const QUrl &url) {
+	if (!ExternalUrlFilter || ExternalUrlFilter(url)) {
+		QDesktopServices::openUrl(url);
+	}
 }
 
 void ParseRangeHeaderFor(DataRequest &request, std::string_view header) {

@@ -18,11 +18,14 @@ PRIVATE
     webview/webview_data_stream_memory.h
     webview/webview_dialog.cpp
     webview/webview_dialog.h
+    webview/webview_dialog_mobile.cpp
+    webview/webview_dialog_mobile.h
     webview/webview_embed.cpp
     webview/webview_embed.h
     webview/webview_interface.h
 
-    webview/platform/ios/webview_ios.cpp
+    webview/platform/ios/webview_ios.h
+    webview/platform/ios/webview_ios.mm
 
     webview/platform/mac/webview_mac.h
     webview/platform/mac/webview_mac.mm
@@ -59,6 +62,14 @@ PUBLIC
     desktop-app::lib_ui
     desktop-app::lib_base
 )
+
+if (DESKTOP_APP_IOS)
+    set_source_files_properties(${src_loc}/webview/platform/mac/webview_mac.mm PROPERTIES
+        HEADER_FILE_ONLY FALSE
+        SKIP_AUTOGEN FALSE
+    )
+    target_link_frameworks(lib_webview PUBLIC WebKit Network)
+endif()
 
 if (WIN32)
     nuget_add_webview(lib_webview)

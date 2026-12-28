@@ -24,6 +24,7 @@
 
 // Inspired by https://github.com/webview/webview.
 
+class QUrl;
 class QWidget;
 
 namespace Webview {
@@ -164,6 +165,20 @@ struct Message {
 	std::string sourceUrl;
 };
 
+enum class ProxyType {
+	None,
+	Socks5,
+	Http,
+};
+
+struct ProxySettings {
+	ProxyType type = ProxyType::None;
+	std::string host;
+	std::string user;
+	std::string password;
+	int port = 0;
+};
+
 struct Config {
 	QWidget *parent = nullptr;
 	QColor opaqueBg;
@@ -192,6 +207,8 @@ struct Config {
 	std::string shellMessageToken;
 	std::string restrictedOrigin;
 	std::string restrictedContentSecurityPolicy;
+	ProxySettings proxy;
+	std::function<void()> activityHandler;
 };
 
 struct Available {
@@ -200,7 +217,6 @@ struct Available {
 		NoWebview2,
 		NoWebKitGTK,
 		OldWindows,
-		NotSupported,
 	};
 	Error error = Error::None;
 	bool customSchemeRequests = false;
@@ -208,6 +224,12 @@ struct Available {
 	bool customReferer = false;
 	std::string details;
 };
+
+void SetProxyProvider(std::function<ProxySettings()> provider);
+void SetActivityHandler(std::function<void()> handler);
+
+void SetExternalUrlFilter(std::function<bool(const QUrl &url)> filter);
+void OpenExternalUrl(const QUrl &url);
 
 void ParseRangeHeaderFor(DataRequest &request, std::string_view header);
 
