@@ -13,7 +13,9 @@
 
 #ifdef WEBRTC_MAC
 #include "webrtc/platform/mac/webrtc_environment_mac.h"
-#endif // WEBRTC_MAC
+#elif defined Q_OS_IOS // WEBRTC_MAC
+#include "webrtc/platform/ios/webrtc_environment_ios.h"
+#endif // WEBRTC_MAC || Q_OS_IOS
 
 #include <crl/crl_async.h>
 
@@ -187,6 +189,11 @@ void Environment::refreshRecordAvailability() {
 	const auto weak = base::make_weak(strong);
 	crl::async([weak] {
 		const auto type = DeviceType::Capture;
+#ifdef Q_OS_IOS
+		const auto audio = Platform::EnvironmentIos::DefaultId(type);
+		const auto vtype = DeviceType::Camera;
+		const auto video = Platform::EnvironmentIos::DefaultId(vtype);
+#else // Q_OS_IOS
 		const auto audio = details::EnvironmentOpenAL::DefaultId(type);
 #ifdef WEBRTC_MAC
 		const auto vtype = DeviceType::Camera;
@@ -194,6 +201,7 @@ void Environment::refreshRecordAvailability() {
 #else // WEBRTC_MAC
 		const auto video = details::EnvironmentVideoCapture::DefaultId();
 #endif // WEBRTC_MAC
+#endif // Q_OS_IOS
 		const auto availability = audio.isEmpty()
 			? RecordAvailability::None
 			: video.isEmpty()

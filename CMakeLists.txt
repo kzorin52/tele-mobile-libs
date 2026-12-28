@@ -36,6 +36,9 @@ PRIVATE
     webrtc/details/webrtc_openal_adm.cpp
     webrtc/details/webrtc_openal_adm.h
 
+    webrtc/platform/ios/webrtc_environment_ios.cpp
+    webrtc/platform/ios/webrtc_environment_ios.h
+    webrtc/platform/ios/webrtc_no_calls_ios.cpp
     webrtc/platform/linux/webrtc_environment_linux.cpp
     webrtc/platform/linux/webrtc_environment_linux.h
     webrtc/platform/linux/webrtc_loopback_adm_linux.cpp
@@ -59,7 +62,17 @@ PRIVATE
     webrtc/webrtc_pch.h
 )
 
-if (WIN32)
+if (DESKTOP_APP_IOS)
+    remove_target_sources(lib_webrtc ${src_loc}
+        webrtc/webrtc_audio_input_tester.cpp
+        webrtc/webrtc_audio_output.cpp
+        webrtc/webrtc_create_adm.cpp
+        webrtc/webrtc_video_track.cpp
+        webrtc/details/webrtc_environment_openal.cpp
+        webrtc/details/webrtc_environment_video_capture.cpp
+        webrtc/details/webrtc_openal_adm.cpp
+    )
+elseif (WIN32)
     target_compile_definitions(lib_webrtc
     PRIVATE
         WEBRTC_WIN
@@ -91,7 +104,7 @@ PRIVATE
     desktop-app::external_webrtc
 )
 
-if (APPLE)
+if (APPLE AND NOT DESKTOP_APP_IOS)
     target_link_libraries(lib_webrtc
     PRIVATE
         "-weak_framework ScreenCaptureKit"
