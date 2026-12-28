@@ -78,4 +78,9 @@ QImage CreateFrameStorage(QSize size) {
 	return QImage(size, kImageFormat);
 }
 
+#ifndef LOTTIE_USE_CACHE
+void ReleaseLoopFrames() {
+}
+#endif // LOTTIE_USE_CACHE
+
 } // namespace Lottie

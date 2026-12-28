@@ -112,6 +112,15 @@ bool FrameProviderDirect::render(
 	if (!GoodStorageForFrame(to, size)) {
 		to = CreateFrameStorage(size);
 	}
+#ifdef LOTTIE_USE_CACHE
+	if (!token) {
+		if (!_loop.read(to, index)) {
+			renderToPrepared(to, index);
+			_loop.store(to, index, _information.framesCount);
+		}
+		return true;
+	}
+#endif // LOTTIE_USE_CACHE
 	renderToPrepared(to, index);
 	return true;
 }

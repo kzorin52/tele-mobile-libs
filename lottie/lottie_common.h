@@ -84,6 +84,7 @@ struct ColorReplacements {
 [[nodiscard]] std::string ReadUtf8(const QByteArray &data);
 [[nodiscard]] bool GoodStorageForFrame(const QImage &storage, QSize size);
 [[nodiscard]] QImage CreateFrameStorage(QSize size);
+void ReleaseLoopFrames();
 
 enum class FrameRenderResult {
 	Ok,

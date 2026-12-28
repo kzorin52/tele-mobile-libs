@@ -9,6 +9,10 @@
 #include "lottie/details/lottie_frame_provider.h"
 #include "lottie/lottie_common.h"
 
+#ifdef LOTTIE_USE_CACHE
+#include "lottie/details/lottie_loop_frames.h"
+#endif // LOTTIE_USE_CACHE
+
 namespace Lottie {
 
 class Instance;
@@ -48,6 +52,9 @@ private:
 
 	std::unique_ptr<Instance> _instance;
 	Information _information;
+#ifdef LOTTIE_USE_CACHE
+	LoopFrames _loop;
+#endif // LOTTIE_USE_CACHE
 	Quality _quality = Quality::Default;
 	int _multiplier = 1;
 
