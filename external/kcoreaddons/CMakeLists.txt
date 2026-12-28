@@ -20,6 +20,10 @@ init_target(external_kcoreaddons_bundled "(external)")
 
 set(kcoreaddons_loc ${third_party_loc}/kcoreaddons)
 set(kcoreaddons_src ${kcoreaddons_loc}/src/lib)
+set(kcoreaddons_util ${kcoreaddons_src}/util)
+if (DESKTOP_APP_IOS)
+    set(kcoreaddons_util ${CMAKE_CURRENT_SOURCE_DIR}/headers/ios)
+endif()
 
 nice_target_sources(external_kcoreaddons_bundled ${kcoreaddons_src}
 PRIVATE
@@ -43,6 +47,13 @@ if (NOT LINUX)
         util/kshell_unix.cpp
         util/kuser.h
         util/kuser_unix.cpp
+    )
+endif()
+
+if (DESKTOP_APP_IOS)
+    remove_target_sources(external_kcoreaddons_bundled ${kcoreaddons_src}
+        util/ksandbox.cpp
+        util/ksandbox.h
     )
 endif()
 
@@ -71,7 +82,7 @@ PRIVATE
 target_include_directories(external_kcoreaddons_bundled
 PRIVATE
     ${kcoreaddons_src}/io
-    ${kcoreaddons_src}/util
+    ${kcoreaddons_util}
     ${CMAKE_CURRENT_SOURCE_DIR}/headers/public
     ${CMAKE_CURRENT_SOURCE_DIR}/headers/private
     ${CMAKE_CURRENT_BINARY_DIR}
@@ -80,7 +91,7 @@ PRIVATE
 target_include_directories(external_kcoreaddons_bundled SYSTEM
 INTERFACE
     ${kcoreaddons_src}/io
-    ${kcoreaddons_src}/util
+    ${kcoreaddons_util}
     ${CMAKE_CURRENT_SOURCE_DIR}/headers/public
 )
 

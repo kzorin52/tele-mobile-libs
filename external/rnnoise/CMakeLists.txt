@@ -35,8 +35,12 @@ elseif (APPLE)
     )
     set_target_properties(external_rnnoise PROPERTIES
         IMPORTED_LOCATION "${rnnoise_lib_loc}/Release/librnnoise.a"
-        IMPORTED_LOCATION_DEBUG "${rnnoise_lib_loc}/Debug/librnnoise.a"
     )
+    if (NOT DESKTOP_APP_IOS)
+        set_target_properties(external_rnnoise PROPERTIES
+            IMPORTED_LOCATION_DEBUG "${rnnoise_lib_loc}/Debug/librnnoise.a"
+        )
+    endif()
 else()
     find_library(DESKTOP_APP_RNNOISE_LIBRARIES librnnoise.a REQUIRED)
     set_target_properties(external_rnnoise PROPERTIES

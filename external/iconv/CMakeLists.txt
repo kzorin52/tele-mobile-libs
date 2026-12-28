@@ -10,6 +10,8 @@ add_library(desktop-app::external_iconv ALIAS external_iconv)
 if (APPLE AND DESKTOP_APP_USE_PACKAGED)
     find_package(Iconv REQUIRED)
     target_link_libraries(external_iconv INTERFACE Iconv::Iconv)
+elseif (DESKTOP_APP_IOS)
+    target_link_libraries(external_iconv INTERFACE iconv)
 elseif (APPLE)
     target_link_libraries(external_iconv
     INTERFACE

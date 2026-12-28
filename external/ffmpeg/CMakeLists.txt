@@ -21,6 +21,27 @@ if (DESKTOP_APP_USE_PACKAGED OR LINUX)
     return()
 endif()
 
+if (DESKTOP_APP_IOS)
+    target_include_directories(external_ffmpeg SYSTEM
+    INTERFACE
+        ${libs_loc}/local/include
+    )
+    target_link_libraries(external_ffmpeg
+    INTERFACE
+        ${libs_loc}/local/lib/libavfilter.a
+        ${libs_loc}/local/lib/libavformat.a
+        ${libs_loc}/local/lib/libavcodec.a
+        ${libs_loc}/local/lib/libswresample.a
+        ${libs_loc}/local/lib/libswscale.a
+        ${libs_loc}/local/lib/libavutil.a
+        ${libs_loc}/local/lib/libdav1d.a
+        desktop-app::external_openh264
+        desktop-app::external_opus
+        desktop-app::external_vpx
+    )
+    return()
+endif()
+
 set(ffmpeg_lib_loc ${libs_loc}/ffmpeg)
 if (WIN32)
     set(ffmpeg_lib_prefix "")

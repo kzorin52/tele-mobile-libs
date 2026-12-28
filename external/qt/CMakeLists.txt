@@ -155,6 +155,28 @@ if (WIN32)
     foreach (lib ${qt_libs})
         list(APPEND qt_libs_list "${qt_loc}/${lib}${qt_lib_suffix}")
     endforeach()
+elseif (DESKTOP_APP_IOS)
+    target_include_directories(external_qt SYSTEM
+    INTERFACE
+        ${qt_loc}/mkspecs/macx-ios-clang
+    )
+    target_link_options(external_qt INTERFACE -Wl,-e,_qt_main_wrapper)
+    set(qt_libs
+        ${common_qt_libs}
+        lib/${qt_lib_prefix}Qt${QT_VERSION_MAJOR}BundledFreetype
+        lib/${qt_lib_prefix}Qt${QT_VERSION_MAJOR}EntryPoint
+        plugins/platforms/${qt_lib_prefix}qios
+        plugins/tls/${qt_lib_prefix}qsecuretransportbackend
+        plugins/networkinformation/${qt_lib_prefix}qapplenetworkinformation
+    )
+    list(APPEND qt_libs_list
+        $<TARGET_OBJECTS:Qt${QT_VERSION_MAJOR}::QIOSIntegrationPlugin_init>
+        $<TARGET_OBJECTS:Qt${QT_VERSION_MAJOR}::QSecureTransportBackendPlugin_init>
+        $<TARGET_OBJECTS:Qt${QT_VERSION_MAJOR}::QAppleNetworkInformationPlugin_init>
+    )
+    foreach (lib ${qt_libs})
+        list(APPEND qt_libs_list "${qt_loc}/${lib}${qt_lib_suffix}")
+    endforeach()
 elseif (APPLE)
     target_include_directories(external_qt SYSTEM
     INTERFACE

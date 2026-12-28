@@ -24,6 +24,8 @@ endif()
 
 if (WIN32)
     include(cmake/options_win.cmake)
+elseif (DESKTOP_APP_IOS)
+    include(cmake/options_ios.cmake)
 elseif (APPLE)
     include(cmake/options_mac.cmake)
 elseif (LINUX)

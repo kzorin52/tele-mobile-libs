@@ -7,7 +7,9 @@
 add_library(external_webrtc INTERFACE IMPORTED GLOBAL)
 add_library(desktop-app::external_webrtc ALIAS external_webrtc)
 
-if (DESKTOP_APP_USE_PACKAGED OR LINUX)
+if (DESKTOP_APP_IOS)
+    return()
+elseif (DESKTOP_APP_USE_PACKAGED OR LINUX)
     find_package(tg_owt REQUIRED)
     target_link_libraries(external_webrtc INTERFACE tg_owt::tg_owt)
     return()

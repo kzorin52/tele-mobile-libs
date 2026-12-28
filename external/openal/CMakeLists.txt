@@ -31,6 +31,14 @@ elseif (APPLE)
     INTERFACE
         ${libs_loc}/local/lib/libopenal.a
     )
+    if (DESKTOP_APP_IOS)
+        target_link_frameworks(external_openal
+        INTERFACE
+            AudioToolbox
+            CoreAudio
+            CoreFoundation
+        )
+    endif()
 endif()
 
 target_compile_definitions(external_openal
