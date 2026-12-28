@@ -36,6 +36,27 @@ BoxLayerWidget::LoadingProgress::LoadingProgress(
 : animation(std::move(callback), st) {
 }
 
+namespace {
+
+[[nodiscard]] QMargins OverlapInsets(not_null<const QWidget*> widget) {
+	const auto insets = PhoneInsets();
+	if (insets.isNull()) {
+		return insets;
+	}
+	const auto window = widget->window();
+	const auto area = QRect(
+		widget->mapTo(window, QPoint()),
+		widget->size());
+	const auto free = window->rect().marginsRemoved(insets);
+	return QMargins(
+		std::max(free.left() - area.left(), 0),
+		std::max(free.top() - area.top(), 0),
+		std::max(area.right() - free.right(), 0),
+		std::max(area.bottom() - free.bottom(), 0));
+}
+
+} // namespace
+
 BoxLayerWidget::BoxLayerWidget(
 	QWidget *parent,
 	not_null<LayerStackDelegate*> delegate,
@@ -487,7 +508,7 @@ void BoxLayerWidget::setDimensions(
 }
 
 QRect BoxLayerWidget::outerRect() const {
-	return parentWidget()->rect().marginsRemoved(PhoneInsets());
+	return parentWidget()->rect().marginsRemoved(OverlapInsets(parentWidget()));
 }
 
 int BoxLayerWidget::countRealHeight() const {

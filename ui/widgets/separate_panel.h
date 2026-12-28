@@ -85,6 +85,7 @@ public:
 	void allowChildFullScreenControls(bool allow);
 	[[nodiscard]] rpl::producer<bool> fullScreenValue() const;
 	[[nodiscard]] QMargins computePadding() const;
+	[[nodiscard]] QMargins fullScreenSafeArea() const;
 
 	void setHideOnDeactivate(bool hideOnDeactivate);
 	void setAnchorData(Platform::ForeignParent transientParent);
@@ -174,6 +175,7 @@ private:
 	[[nodiscard]] QPixmap createBorderImage(QColor color) const;
 	void opacityCallback();
 	void ensureLayerCreated();
+	void raiseLayer();
 	void destroyLayer();
 
 	void updateTitleGeometry(int newWidth) const;
@@ -236,6 +238,8 @@ private:
 	bool _backAllowed = false;
 	bool _closeAllowed = true;
 	style::margins _padding;
+	rpl::variable<QMargins> _safeArea;
+	int _keyboard = 0;
 
 	bool _dragging = false;
 	QPoint _dragStartMousePosition;

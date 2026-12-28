@@ -24,6 +24,38 @@
 
 namespace Ui {
 
+namespace {
+
+constexpr auto kPhoneDuration = crl::time(300);
+constexpr auto kPhoneScale = 0.8;
+
+[[nodiscard]] auto PhoneScale(
+		QPainter &p,
+		const QRect &box,
+		float64 progress,
+		bool showing) {
+	const auto scaled = PhoneMode() && (progress < 1.);
+	if (scaled) {
+		const auto shown = showing
+			? anim::easeOutQuint(1., progress)
+			: progress;
+		const auto scale = kPhoneScale + (1. - kPhoneScale) * shown;
+		const auto center = QRectF(box).center();
+		p.save();
+		p.setRenderHint(QPainter::SmoothPixmapTransform);
+		p.translate(center);
+		p.scale(scale, scale);
+		p.translate(-center);
+	}
+	return gsl::finally([&p, scaled] {
+		if (scaled) {
+			p.restore();
+		}
+	});
+}
+
+} // namespace
+
 class LayerStackWidget::BackgroundWidget : public RpWidget {
 public:
 	using RpWidget::RpWidget;
@@ -41,6 +73,9 @@ public:
 	void removeBodyCache();
 	[[nodiscard]] bool hasBodyCache() const;
 	void refreshBodyCache(QPixmap &&bodyCache);
+	void setMainMenuWidth(int width) {
+		_mainMenuWidth = width;
+	}
 	void startAnimation(Action action, crl::time duration = 0);
 	void skipAnimation(Action action, crl::time duration = 0);
 	void finishAnimating();
@@ -83,6 +118,7 @@ private:
 	QRect _specialLayerBox, _specialLayerCacheBox;
 	QRect _layerBox, _layerCacheBox;
 	int _mainMenuRight = 0;
+	int _mainMenuWidth = 0;
 
 	bool _mainMenuShown = false;
 	bool _specialLayerShown = false;
@@ -126,7 +162,11 @@ void LayerStackWidget::BackgroundWidget::refreshBodyCache(
 void LayerStackWidget::BackgroundWidget::startAnimation(
 		Action action,
 		crl::time duration) {
-	_duration = (duration > 0) ? duration : st::boxDuration;
+	_duration = PhoneMode()
+		? kPhoneDuration
+		: (duration > 0)
+		? duration
+		: st::boxDuration;
 	if (action == Action::ShowMainMenu) {
 		setMainMenuShown(true);
 	} else if (action != Action::HideLayer
@@ -184,6 +224,9 @@ void LayerStackWidget::BackgroundWidget::setMainMenuShown(bool shown) {
 	_mainMenuCacheWidth = (_mainMenuCache.width() / style::DevicePixelRatio())
 		- st::boxRoundShadow.extend.right()
 		+ PhoneInsets().left();
+	if (PhoneMode() && _mainMenuCache.isNull()) {
+		_mainMenuCacheWidth = _mainMenuWidth;
+	}
 	_mainMenuRight = _mainMenuShown ? _mainMenuCacheWidth : 0;
 	checkWasShown(wasShown);
 }
@@ -340,6 +383,11 @@ void LayerStackWidget::BackgroundWidget::paintEvent(QPaintEvent *e) {
 
 	if (!_specialLayerCache.isNull() && specialLayerOpacity > 0) {
 		p.setOpacity(specialLayerOpacity);
+		const auto guard = PhoneScale(
+			p,
+			specialLayerBox,
+			specialLayerOpacity,
+			_specialLayerShown);
 		auto cacheLeft = specialLayerBox.x() - st::boxRoundShadow.extend.left();
 		auto cacheTop = specialLayerBox.y() - (specialLayerBox.y() > 0 ? st::boxRoundShadow.extend.top() : 0);
 		Ui::DrawPixmapLeft(
@@ -361,6 +409,11 @@ void LayerStackWidget::BackgroundWidget::paintEvent(QPaintEvent *e) {
 	}
 	if (!_layerCache.isNull() && layerOpacity > 0) {
 		p.setOpacity(layerOpacity);
+		const auto guard = PhoneScale(
+			p,
+			layerBox,
+			layerOpacity,
+			_layerShown);
 		const auto &extend = st::boxRoundShadow.extend;
 		Ui::DrawPixmapLeft(
 			p,
@@ -806,6 +859,7 @@ void LayerStackWidget::prepareForAnimation() {
 		if (Ui::InFocusChain(_mainMenu)) {
 			setFocus();
 		}
+		_background->setMainMenuWidth(_mainMenu->x() + _mainMenu->width());
 		_mainMenu->hide();
 	}
 	if (_specialLayer) {

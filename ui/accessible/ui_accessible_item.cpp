@@ -8,6 +8,7 @@
 
 #include "ui/rp_widget.h"
 #include "base/algorithm.h"
+#include "base/platform/base_platform_info.h"
 
 #include <crl/crl_on_main.h>
 
@@ -143,7 +144,7 @@ QRect Item::rect() const {
 int Item::childCount() const {
 	const auto parent = _parent.get();
 	const auto index = parent ? currentIndex() : -1;
-	if (index < 0) {
+	if (index < 0 || ::Platform::IsMobile()) {
 		return 0;
 	}
 	return parent->accessibilityChildColumnCount(index);

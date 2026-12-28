@@ -25,11 +25,11 @@
 
 #include <crl/crl_async.h>
 
-#ifdef Q_OS_IOS
+#ifdef DESKTOP_APP_MOBILE
 #include <sys/mman.h>
 #include <fcntl.h>
 #include <unistd.h>
-#endif // Q_OS_IOS
+#endif // DESKTOP_APP_MOBILE
 
 namespace Ui {
 namespace Emoji {
@@ -214,9 +214,9 @@ void SaveToFile(int id, const QImage &image, int size, int index) {
 	Expects(image.bytesPerLine() == image.width() * 4);
 
 	QFile f(CacheFilePath(size, index));
-#ifdef Q_OS_IOS
+#ifdef DESKTOP_APP_MOBILE
 	f.remove();
-#endif // Q_OS_IOS
+#endif // DESKTOP_APP_MOBILE
 	if (!f.open(QIODevice::WriteOnly)) {
 		if (!QDir::current().mkpath(internal::CacheFileFolder())
 			|| !f.open(QIODevice::WriteOnly)) {
@@ -252,7 +252,7 @@ void SaveToFile(int id, const QImage &image, int size, int index) {
 	}
 }
 
-#ifdef Q_OS_IOS
+#ifdef DESKTOP_APP_MOBILE
 
 QImage LoadFromFile(int id, int size, int index) {
 	const auto rows = RowsCount(index);
@@ -304,7 +304,7 @@ QImage LoadFromFile(int id, int size, int index) {
 	return result;
 }
 
-#else // Q_OS_IOS
+#else // DESKTOP_APP_MOBILE
 
 QImage LoadFromFile(int id, int size, int index) {
 	const auto rows = RowsCount(index);
@@ -370,7 +370,7 @@ QImage LoadFromFile(int id, int size, int index) {
 	return result;
 }
 
-#endif // Q_OS_IOS
+#endif // DESKTOP_APP_MOBILE
 
 QString SpriteFolder(int id) {
 	return id ? internal::SetDataPath(id) + '/' : u":/gui/emoji/"_q;
@@ -946,12 +946,12 @@ void Instance::generateCache() {
 		guard = _generating.make_guard()
 	]() mutable {
 		auto image = universal->generate(size, index);
-#ifdef Q_OS_IOS
+#ifdef DESKTOP_APP_MOBILE
 		if (auto mapped = LoadFromFile(universal->id(), size, index)
 			; !mapped.isNull()) {
 			image = std::move(mapped);
 		}
-#endif // Q_OS_IOS
+#endif // DESKTOP_APP_MOBILE
 		crl::on_main(std::move(guard), [
 			=,
 			image = std::move(image)

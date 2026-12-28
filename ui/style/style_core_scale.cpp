@@ -48,7 +48,7 @@ void SetScale(int scale) {
 int MaxScaleForRatio(int ratio) {
 	Expects(ratio > 0);
 
-	if constexpr (Platform::IsIOS()) {
+	if constexpr (Platform::IsMobile()) {
 		if (const auto screen = QGuiApplication::primaryScreen()) {
 			const auto size = screen->size();
 			const auto side = std::min(size.width(), size.height());

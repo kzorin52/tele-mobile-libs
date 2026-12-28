@@ -6,6 +6,7 @@
 //
 #include "ui/widgets/fields/masked_input_field.h"
 
+#include "base/platform/base_platform_info.h"
 #include "base/qt/qt_common_adapters.h"
 #include "ui/painter.h"
 #include "ui/widgets/popup_menu.h"
@@ -13,9 +14,9 @@
 #include "styles/palette.h"
 #include "styles/style_widgets.h"
 
-#ifdef Q_OS_IOS
-#include "ui/platform/ios/ui_text_input_ios.h"
-#endif // Q_OS_IOS
+#ifdef DESKTOP_APP_MOBILE
+#include "ui/platform/mobile/ui_text_input_mobile.h"
+#endif // DESKTOP_APP_MOBILE
 
 #include <QtWidgets/QCommonStyle>
 #include <QtWidgets/QApplication>
@@ -109,9 +110,9 @@ MaskedInputField::MaskedInputField(
 	startBorderAnimation();
 	finishAnimating();
 
-#ifdef Q_OS_IOS
+#ifdef DESKTOP_APP_MOBILE
 	Platform::TrackTextInputPosition(this);
-#endif // Q_OS_IOS
+#endif // DESKTOP_APP_MOBILE
 }
 
 void MaskedInputField::updatePalette() {
@@ -325,6 +326,13 @@ void MaskedInputField::inputMethodEvent(QInputMethodEvent *e) {
 	update();
 }
 
+QVariant MaskedInputField::inputMethodQuery(
+		Qt::InputMethodQuery query) const {
+	return (::Platform::IsMobile() && query == Qt::ImEnterKeyType)
+		? QVariant(int(Qt::EnterKeyReturn))
+		: QLineEdit::inputMethodQuery(query);
+}
+
 void MaskedInputField::showError() {
 	showErrorNoFocus();
 	if (!hasFocus()) {
@@ -400,7 +408,11 @@ void MaskedInputField::keyPressEvent(QKeyEvent *e) {
 	QString wasText(_oldtext);
 	int32 wasCursor(_oldcursor);
 
-	if (_customUpDown && (e->key() == Qt::Key_Up || e->key() == Qt::Key_Down || e->key() == Qt::Key_PageUp || e->key() == Qt::Key_PageDown)) {
+	const auto submit = (e->key() == Qt::Key_Return)
+		|| (e->key() == Qt::Key_Enter);
+	if (submit && ::Platform::IsMobile()) {
+		e->accept();
+	} else if (_customUpDown && (e->key() == Qt::Key_Up || e->key() == Qt::Key_Down || e->key() == Qt::Key_PageUp || e->key() == Qt::Key_PageDown)) {
 		e->ignore();
 	} else if (e == QKeySequence::DeleteStartOfWord && hasSelectedText()) {
 		e->accept();
@@ -421,7 +433,7 @@ void MaskedInputField::keyPressEvent(QKeyEvent *e) {
 	if (e->key() == Qt::Key_Escape) {
 		e->ignore();
 		cancelled();
-	} else if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) {
+	} else if (submit) {
 		submitted(e->modifiers());
 #ifdef Q_OS_MACOS
 	} else if (e->key() == Qt::Key_E && e->modifiers().testFlag(Qt::ControlModifier)) {

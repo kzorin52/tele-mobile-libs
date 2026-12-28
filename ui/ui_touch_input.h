@@ -20,14 +20,36 @@ namespace Ui {
 class RpWidget;
 
 [[nodiscard]] int TouchFlickLimit();
-[[nodiscard]] int TouchOverscrollMultiplier(bool pullSide);
+[[nodiscard]] int TouchOverscrollMultiplier();
+[[nodiscard]] float64 TouchBand(float64 distance, float64 size);
+[[nodiscard]] float64 TouchBand(
+	float64 distance,
+	float64 size,
+	float64 coefficient);
+[[nodiscard]] float64 TouchBandInverse(float64 shift, int size);
 [[nodiscard]] crl::time TouchCatchDelay();
 
 [[nodiscard]] QPoint TouchDecelerated(QPoint speed, int elapsed);
 [[nodiscard]] QPoint TouchReleaseSpeed(QPoint speed, crl::time measuredAt);
 [[nodiscard]] bool TouchFlingStep(QPoint speed, int *elapsed, QPoint *delta);
 
-// Asks for one display refresh, answered by crl::on_main_update_requests().
+[[nodiscard]] std::optional<Qt::Orientation> TouchDirection(QPointF delta);
+
+class TouchVelocity final {
+public:
+	void reset();
+	void add(QPointF position, ulong time);
+	[[nodiscard]] QPointF value(ulong now) const;
+
+private:
+	struct Sample {
+		QPointF position;
+		ulong time = 0;
+	};
+	std::vector<Sample> _samples;
+
+};
+
 void RequestDisplayFrame();
 
 class TouchFlingTimer final {

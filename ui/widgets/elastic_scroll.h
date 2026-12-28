@@ -336,6 +336,7 @@ private:
 		int delta,
 		crl::time timestamp);
 	void overscrollSpringStart(int side);
+	[[nodiscard]] float64 overscrollSpringPush() const;
 	void overscrollSpringUpdate();
 	void updateBarState();
 	void overscrollSpringFinish();

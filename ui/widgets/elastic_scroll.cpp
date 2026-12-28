@@ -49,9 +49,22 @@ constexpr auto kPullBandStiffness = 2.5;
 // overscroll default only positions the resting point on that curve,
 // so collapsing from an expanded default re-traverses the soft range
 // while pulling deeper than the distance stays stiff.
+constexpr auto kPhoneSpringDecay = 12.57;
+constexpr auto kPhoneBandVelocity = 0.55;
+
+[[nodiscard]] float64 SpringDecay() {
+	return PhoneMode()
+		? kPhoneSpringDecay
+		: (kRubberBandStiffness / kRubberBandPeriod);
+}
+
 [[nodiscard]] float64 PullAccumulatedFromOverscroll(
 		float64 value,
-		float64 distance) {
+		float64 distance,
+		int size) {
+	if (PhoneMode()) {
+		return TouchBandInverse(value, size);
+	}
 	return (value <= distance)
 		? value * kPullBandStiffness
 		: distance * kPullBandStiffness
@@ -60,7 +73,11 @@ constexpr auto kPullBandStiffness = 2.5;
 
 [[nodiscard]] float64 PullOverscrollFromAccumulated(
 		float64 value,
-		float64 distance) {
+		float64 distance,
+		int size) {
+	if (PhoneMode()) {
+		return TouchBand(value, size);
+	}
 	const auto softAccumulated = distance * kPullBandStiffness;
 	return (value <= softAccumulated)
 		? value / kPullBandStiffness
@@ -603,6 +620,13 @@ void ElasticScroll::trackWheelVelocity(
 	_lastWheelPhaseMomentum = momentum;
 }
 
+float64 ElasticScroll::overscrollSpringPush() const {
+	return PhoneMode()
+		? ((_springV0 * (_springX0 ? kPhoneBandVelocity : 1.))
+			+ (kPhoneSpringDecay * _springX0))
+		: (_springV0 * kRubberBandAmplitude);
+}
+
 void ElasticScroll::overscrollSpringStart(int side) {
 	_springSide = side;
 	_springTarget = (side < 0)
@@ -618,8 +642,8 @@ void ElasticScroll::overscrollSpringStart(int side) {
 	// taken from the stretch when there is one and from the edge side
 	// otherwise.
 	const auto reference = _springX0 ? _springX0 : float64(_springSide);
-	const auto push = _springV0 * kRubberBandAmplitude;
-	const auto decay = kRubberBandStiffness / kRubberBandPeriod;
+	const auto push = overscrollSpringPush();
+	const auto decay = SpringDecay();
 	_springPeakTime = ((push != 0.) && ((push > 0.) == (reference > 0.)))
 		? std::max(0., (1. / decay) - (_springX0 / push))
 		: 0.;
@@ -633,8 +657,8 @@ void ElasticScroll::overscrollSpringStart(int side) {
 void ElasticScroll::overscrollSpringUpdate() {
 	const auto progress = _overscrollReturnAnimation.value(1.);
 	const auto time = progress * kRubberBandMaxReturnDuration / 1000.;
-	const auto decay = kRubberBandStiffness / kRubberBandPeriod;
-	const auto value = (_springX0 + (_springV0 * kRubberBandAmplitude * time))
+	const auto decay = SpringDecay();
+	const auto value = (_springX0 + (overscrollSpringPush() * time))
 		* std::exp(-decay * time);
 	const auto rounded = int(base::SafeRound(value));
 	const auto reference = _springX0 ? _springX0 : float64(_springSide);
@@ -796,6 +820,8 @@ void ElasticScroll::touchScrollTimer() {
 			_touchTime += elapsed;
 		}
 		touchDeaccelerate(elapsed);
+	} else {
+		_touchScrollTimer.cancel();
 	}
 }
 
@@ -1100,9 +1126,10 @@ bool ElasticScroll::handleWheelEvent(
 		return !ignore;
 	}
 	if (touch) {
-		delta *= TouchOverscrollMultiplier(overscrollPullSide(delta));
+		delta *= TouchOverscrollMultiplier();
 	}
 	if (!_overscrollAccumulated
+		&& !PhoneMode()
 		&& overscrollSpringSide(delta)
 		&& !overscrollPullSide(delta)) {
 		if (base::OppositeSigns(_pendingOverscrollDelta, delta)) {
@@ -1191,11 +1218,12 @@ int ElasticScroll::overscrollFromAccumulated(
 		: _overscrollDefaultTill));
 	const auto baseAccumulated = PullAccumulatedFromOverscroll(
 		base,
-		distance);
+		distance,
+		height());
 	const auto total = baseAccumulated + sign * accumulated;
 	const auto visual = (total < 0)
-		? -PullOverscrollFromAccumulated(-total, distance)
-		: PullOverscrollFromAccumulated(total, distance);
+		? -PullOverscrollFromAccumulated(-total, distance, height())
+		: PullOverscrollFromAccumulated(total, distance, height());
 	return int(base::SafeRound(sign * (visual - base)));
 }
 
@@ -1210,11 +1238,12 @@ int ElasticScroll::overscrollToAccumulated(int side, int overscroll) const {
 		: _overscrollDefaultTill));
 	const auto baseAccumulated = PullAccumulatedFromOverscroll(
 		base,
-		distance);
+		distance,
+		height());
 	const auto visual = base + sign * overscroll;
 	const auto total = (visual < 0)
-		? -PullAccumulatedFromOverscroll(-visual, distance)
-		: PullAccumulatedFromOverscroll(visual, distance);
+		? -PullAccumulatedFromOverscroll(-visual, distance, height())
+		: PullAccumulatedFromOverscroll(visual, distance, height());
 	return int(base::SafeRound(sign * (total - baseAccumulated)));
 }
 
@@ -1359,11 +1388,17 @@ void ElasticScroll::handleTouchEvent(QTouchEvent *e) {
 	} break;
 
 	case QEvent::TouchCancel: {
+		const auto pressed = _touchPress;
 		_touchPress = false;
 		_touchScroll = false;
 		_touchMaybePressing = false;
 		_touchScrollState = TouchScrollState::Manual;
 		_touchTimer.cancel();
+		_touchScrollTimer.cancel();
+		touchResetSpeed();
+		if (pressed && PhoneMode()) {
+			sendWheelEvent(Qt::ScrollEnd);
+		}
 	} break;
 	}
 }

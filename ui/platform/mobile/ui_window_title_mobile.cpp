@@ -4,20 +4,13 @@
 // For license and copyright information please follow this link:
 // https://github.com/desktop-app/legal/blob/master/LEGAL
 //
-#pragma once
-
-#include "base/basic_types.h"
-
-#include <rpl/producer.h>
-
-#include <QtCore/QMargins>
-
-class QWidget;
+#include "ui/platform/mobile/ui_window_title_mobile.h"
 
 namespace Ui::Platform {
 
-[[nodiscard]] rpl::producer<QMargins> SafeAreaInsetsValue(
-	not_null<QWidget*> window);
-[[nodiscard]] rpl::producer<int> KeyboardHeightValue();
+std::shared_ptr<TitleControlsLayout> TitleControlsLayout::Create() {
+	return std::shared_ptr<TitleControlsLayout>(
+		new TitleControlsLayout(TitleLayout()));
+}
 
 } // namespace Ui::Platform

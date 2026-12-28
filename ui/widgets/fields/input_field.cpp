@@ -18,9 +18,11 @@
 #include "ui/basic_click_handlers.h"
 #include "ui/text/text_renderer.h" // kQuoteCollapsedLines
 #include "ui/widgets/fields/custom_field_object.h"
+#include "ui/widgets/fields/phone_field_menu.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/emoji_config.h"
+#include "ui/ui_phone_mode.h"
 #include "ui/ui_utility.h"
 #include "ui/painter.h"
 #include "ui/qt_object_factory.h"
@@ -29,9 +31,9 @@
 #include "styles/style_widgets.h"
 #include "styles/palette.h"
 
-#ifdef Q_OS_IOS
-#include "ui/platform/ios/ui_text_input_ios.h"
-#endif // Q_OS_IOS
+#ifdef DESKTOP_APP_MOBILE
+#include "ui/platform/mobile/ui_text_input_mobile.h"
+#endif // DESKTOP_APP_MOBILE
 
 #include <QtCore/QtMath>
 #include <QtCore/QMimeData>
@@ -1962,7 +1964,7 @@ InputField::InputField(
 	Qt::WidgetShortcut) {
 #ifdef Q_OS_MACOS
 	_systemTextReplaces = std::make_unique<SystemTextReplaces>();
-#elif defined Q_OS_IOS // Q_OS_MACOS
+#elif defined DESKTOP_APP_MOBILE // Q_OS_MACOS
 	Platform::TrackTextInputPosition(_inner.get());
 	Platform::SetupTextEditTouch(_inner.get());
 #endif
@@ -2229,6 +2231,12 @@ void InputField::setBlockquoteCache(
 		Fn<not_null<Text::QuotePaintCache*>()> make) {
 	_blockquoteCache = std::move(make);
 	update();
+}
+
+QAccessible::Role InputField::accessibilityRole() {
+	return ::Platform::IsMobile()
+		? QAccessible::Role::NoRole
+		: QAccessible::Role::EditableText;
 }
 
 bool InputField::viewportEventInner(QEvent *e) {
@@ -4595,7 +4603,7 @@ bool InputField::ShouldSubmit(
 	const auto shift = modifiers.testFlag(Qt::ShiftModifier);
 	const auto ctrl = modifiers.testFlag(Qt::ControlModifier)
 		|| modifiers.testFlag(Qt::MetaModifier);
-	if (::Platform::IsIOS() && !ctrl) {
+	if (::Platform::IsMobile() && !ctrl) {
 		return false;
 	}
 	return (ctrl && shift)
@@ -6094,6 +6102,10 @@ bool InputField::jumpOutOfBlockByBackspace() {
 }
 
 void InputField::contextMenuEventInner(QContextMenuEvent *e) {
+	const auto phone = PhoneMode();
+	if (phone) {
+		MovePhoneFieldCursor(_inner.get(), e->pos());
+	}
 	const auto menu = _inner->createStandardContextMenu();
 	if (!menu) {
 		return;
@@ -6108,8 +6120,22 @@ void InputField::contextMenuEventInner(QContextMenuEvent *e) {
 		std::vector<Fn<void(not_null<PopupMenu*>)>> setups;
 	};
 	const auto state = std::make_shared<State>();
+	const auto localPos = e->pos();
 	const auto globalPos = e->globalPos();
 	const auto show = crl::guard(this, [=] {
+		if (phone) {
+			const auto again = [=] {
+				auto event = QContextMenuEvent(
+					QContextMenuEvent::Mouse,
+					localPos,
+					globalPos);
+				contextMenuEventInner(&event);
+			};
+			AddPhoneFieldSelect(_inner.get(), menu, localPos, [=] {
+				crl::on_main(this, again);
+			});
+			TidyPhoneFieldMenu(menu);
+		}
 		_contextMenu = base::make_unique_q<PopupMenu>(this, menu, _st.menu);
 		for (const auto &setup : state->setups) {
 			setup(_contextMenu.get());

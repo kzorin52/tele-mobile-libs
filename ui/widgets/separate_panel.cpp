@@ -34,9 +34,9 @@
 #include "styles/style_layers.h"
 #include "styles/palette.h"
 
-#ifdef Q_OS_IOS
-#include "ui/platform/ios/ui_window_insets_ios.h"
-#endif // Q_OS_IOS
+#ifdef DESKTOP_APP_MOBILE
+#include "ui/platform/ui_platform_window_insets.h"
+#endif // DESKTOP_APP_MOBILE
 
 #include <QtGui/QWindow>
 #include <QtGui/QScreen>
@@ -469,17 +469,19 @@ SeparatePanel::SeparatePanel(SeparatePanelArgs &&args)
 		}
 	}, lifetime());
 
-#ifdef Q_OS_IOS
+#ifdef DESKTOP_APP_MOBILE
 	rpl::combine(
 		Platform::SafeAreaInsetsValue(this),
 		Platform::KeyboardHeightValue()
 	) | rpl::on_next([=](QMargins insets, int keyboard) {
+		_keyboard = (keyboard > insets.bottom()) ? keyboard : 0;
+		_safeArea = insets;
 		_padding = insets;
 		_padding.setBottom(std::max(insets.bottom(), keyboard));
 		updateControlsGeometry();
 		update();
 	}, lifetime());
-#endif // Q_OS_IOS
+#endif // DESKTOP_APP_MOBILE
 }
 
 SeparatePanel::~SeparatePanel() = default;
@@ -490,6 +492,7 @@ void SeparatePanel::setTitle(rpl::producer<QString> title) {
 	_title->setAttribute(Qt::WA_TransparentForMouseEvents);
 	_title->setVisible(!_fullscreen.current());
 	updateTitleGeometry(width());
+	raiseLayer();
 }
 
 void SeparatePanel::setTitleHeight(int height) {
@@ -593,10 +596,14 @@ void SeparatePanel::createFullScreenButtons() {
 	} else {
 		_fsMenuToggle = nullptr;
 	}
-	geometryValue() | rpl::on_next([=](QRect geometry) {
+	rpl::combine(
+		geometryValue(),
+		_safeArea.value()
+	) | rpl::on_next([=](QRect geometry, QMargins safeArea) {
 		if (_fsAllowChildControls) {
 			geometry = QRect(QPoint(), size());
 		}
+		geometry = geometry.marginsRemoved(safeArea);
 		const auto shift = st::separatePanelClose.rippleAreaPosition;
 		_fsBack->move(geometry.topLeft() + shift);
 		_fsBack->resize(st::fullScreenPanelBack.width, st::fullScreenPanelBack.height);
@@ -618,6 +625,9 @@ void SeparatePanel::initFullScreenButton(not_null<QWidget*> button) {
 	button->setWindowFlags(Qt::WindowFlags(Qt::FramelessWindowHint)
 		| Qt::BypassWindowManagerHint
 		| Qt::NoDropShadowWindowHint
+		| (::Platform::IsMobile()
+			? Qt::WindowDoesNotAcceptFocus
+			: Qt::WindowType())
 		| Qt::Tool);
 	button->setAttribute(Qt::WA_MacAlwaysShowToolWindow);
 	button->setAttribute(Qt::WA_OpaquePaintEvent, false);
@@ -842,6 +852,7 @@ void SeparatePanel::setMenuAllowed(
 	if (const auto onstack = _menuToggleCreated) {
 		onstack(_menuToggle.data(), false);
 	}
+	raiseLayer();
 	if (!_animationCache.isNull()) {
 		const auto rect = _menuToggle->geometry()
 			| (_title ? _title->geometry() : QRect())
@@ -1082,6 +1093,9 @@ void SeparatePanel::initLayout(const SeparatePanelArgs &args) {
 	setWindowFlags(Qt::WindowFlags(Qt::FramelessWindowHint)
 		| Qt::WindowStaysOnTopHint
 		| Qt::NoDropShadowWindowHint
+		| (::Platform::IsMobile()
+			? Qt::ExpandedClientAreaHint
+			: Qt::WindowType())
 		| Qt::Dialog);
 	setAttribute(Qt::WA_MacAlwaysShowToolWindow);
 	setAttribute(Qt::WA_NoSystemBackground, true);
@@ -1199,6 +1213,7 @@ void SeparatePanel::updateControlsVisibility(bool fullscreen) {
 			_fsBack->setVisible(false);
 		}
 	}
+	raiseLayer();
 }
 
 void SeparatePanel::finishClose() {
@@ -1282,12 +1297,17 @@ void SeparatePanel::ensureLayerCreated() {
 	if (_layer) {
 		return;
 	}
+	// On phones the dim covers the title and the safe areas as well,
+	// and the boxes keep themselves inside of the phone insets.
+	const auto parent = ::Platform::IsMobile()
+		? static_cast<RpWidget*>(this)
+		: _body.data();
 	_layer = base::make_unique_q<LayerStackWidget>(
-		_body,
+		parent,
 		crl::guard(this, [=] { return std::make_shared<PanelShow>(this); }));
-	_layer->setHideByBackgroundClick(false);
+	_layer->setHideByBackgroundClick(::Platform::IsMobile());
 	_layer->move(0, 0);
-	_body->sizeValue(
+	parent->sizeValue(
 	) | rpl::on_next([=](QSize size) {
 		_layer->resize(size);
 	}, _layer->lifetime());
@@ -1297,6 +1317,12 @@ void SeparatePanel::ensureLayerCreated() {
 	}) | rpl::on_next([=] {
 		destroyLayer();
 	}, _layer->lifetime());
+}
+
+void SeparatePanel::raiseLayer() {
+	if (_layer) {
+		_layer->raise();
+	}
 }
 
 void SeparatePanel::destroyLayer() {
@@ -1331,9 +1357,7 @@ void SeparatePanel::showInner(base::unique_qptr<RpWidget> inner) {
 	}, _inner->lifetime());
 	_inner->show();
 
-	if (_layer) {
-		_layer->raise();
-	}
+	raiseLayer();
 
 	showAndActivate();
 }
@@ -1388,6 +1412,8 @@ QRect SeparatePanel::innerGeometry() const {
 void SeparatePanel::toggleFullScreen(bool fullscreen) {
 	if (fullscreen) {
 		showFullScreen();
+	} else if (::Platform::IsMobile()) {
+		showMaximized();
 	} else {
 		showNormal();
 	}
@@ -1408,7 +1434,18 @@ rpl::producer<bool> SeparatePanel::fullScreenValue() const {
 }
 
 QMargins SeparatePanel::computePadding() const {
-	return _fullscreen.current() ? QMargins() : _padding;
+	return _fullscreen.current() ? QMargins(0, 0, 0, _keyboard) : _padding;
+}
+
+QMargins SeparatePanel::fullScreenSafeArea() const {
+	if (!_fullscreen.current()) {
+		return {};
+	}
+	auto result = _safeArea.current();
+	if (_keyboard) {
+		result.setBottom(0);
+	}
+	return result;
 }
 
 void SeparatePanel::initGeometry(QSize size) {
@@ -1419,16 +1456,17 @@ void SeparatePanel::initGeometry(QSize size) {
 		? parent->screen()
 		: QGuiApplication::primaryScreen();
 	const auto available = screen ? screen->availableGeometry() : QRect();
-#ifdef Q_OS_IOS
+#ifdef DESKTOP_APP_MOBILE
 	_useTransparency = false;
 	setAttribute(Qt::WA_OpaquePaintEvent);
 	if (const auto handle = parent ? parent->windowHandle() : nullptr) {
 		_padding = handle->safeAreaMargins();
 	}
 	setGeometry(available);
+	setWindowState(windowState() | Qt::WindowMaximized);
 	updateControlsGeometry();
 	return;
-#endif // Q_OS_IOS
+#endif // DESKTOP_APP_MOBILE
 	const auto parentGeometry = (parent && parent->isVisible())
 		? parent->geometry()
 		: available;
@@ -1476,7 +1514,7 @@ void SeparatePanel::initGeometry(QSize size) {
 }
 
 void SeparatePanel::updateGeometry(QSize size) {
-	if (!::Platform::IsIOS() && !_fullscreen.current()) {
+	if (!::Platform::IsMobile() && !_fullscreen.current()) {
 		size = QRect(QPoint(), size).marginsAdded(_padding).size();
 		if (_allowResize) {
 			setMinimumSize(size);
@@ -1536,7 +1574,7 @@ void SeparatePanel::paintEvent(QPaintEvent *e) {
 			return;
 		}
 	}
-	if (::Platform::IsIOS()) {
+	if (::Platform::IsMobile()) {
 		const auto bg = computeBgColors();
 		const auto bottom = height() - _padding.bottom();
 		p.fillRect(0, 0, width(), bottom, bg.title);
@@ -1728,7 +1766,7 @@ void SeparatePanel::closeEvent(QCloseEvent *e) {
 }
 
 void SeparatePanel::mousePressEvent(QMouseEvent *e) {
-	if (::Platform::IsIOS() || _fullscreen.current()) {
+	if (::Platform::IsMobile() || _fullscreen.current()) {
 		return;
 	}
 	auto dragArea = myrtlrect(

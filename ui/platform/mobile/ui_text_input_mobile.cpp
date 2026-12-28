@@ -4,7 +4,7 @@
 // For license and copyright information please follow this link:
 // https://github.com/desktop-app/legal/blob/master/LEGAL
 //
-#include "ui/platform/ios/ui_text_input_ios.h"
+#include "ui/platform/mobile/ui_text_input_mobile.h"
 
 #include <QtCore/QPointer>
 #include <QtGui/QInputMethod>
@@ -53,7 +53,7 @@ protected:
 private:
 	[[nodiscard]] bool pressed(not_null<QMouseEvent*> e);
 	[[nodiscard]] bool moved(not_null<QMouseEvent*> e);
-	[[nodiscard]] bool released();
+	[[nodiscard]] bool released(not_null<QMouseEvent*> e);
 
 	const not_null<QTextEdit*> _edit;
 	std::unique_ptr<QMouseEvent> _press;
@@ -137,7 +137,7 @@ bool TouchFilter::eventFilter(QObject *object, QEvent *event) {
 			}
 			break;
 		case QEvent::MouseButtonRelease:
-			if (released()) {
+			if (released(static_cast<QMouseEvent*>(event))) {
 				return true;
 			}
 			break;
@@ -179,11 +179,14 @@ bool TouchFilter::moved(not_null<QMouseEvent*> e) {
 	return true;
 }
 
-bool TouchFilter::released() {
+bool TouchFilter::released(not_null<QMouseEvent*> e) {
 	const auto press = base::take(_press);
+	const auto near = QApplication::startDragDistance();
 	if (!press) {
 		return false;
-	} else if (_dragging) {
+	} else if (_dragging
+		|| !_edit->viewport()->rect().marginsAdded(
+			{ near, near, near, near }).contains(e->pos())) {
 		return true;
 	}
 	const auto weak = QPointer<QObject>(this);

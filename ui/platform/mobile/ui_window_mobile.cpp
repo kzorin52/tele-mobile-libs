@@ -4,7 +4,7 @@
 // For license and copyright information please follow this link:
 // https://github.com/desktop-app/legal/blob/master/LEGAL
 //
-#include "ui/platform/ios/ui_window_ios.h"
+#include "ui/platform/mobile/ui_window_mobile.h"
 
 #include "ui/qt_object_factory.h"
 #include "ui/rp_widget.h"

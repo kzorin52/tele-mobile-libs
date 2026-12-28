@@ -9,9 +9,14 @@
 #include "ui/platform/ui_platform_utility.h"
 
 #include <QtCore/QPoint>
+#include <QtWidgets/QWidget>
 
 namespace Ui {
 namespace Platform {
+
+inline bool IsMaximizedNatively(not_null<QWidget*> window) {
+	return window->isMaximized();
+}
 
 inline bool TranslucentWindowsSupported() {
 	return true;

@@ -171,6 +171,10 @@ QString Integration::phraseFormattingDate() {
 	return "Date";
 }
 
+QString Integration::phraseContextSelect() {
+	return "Select";
+}
+
 QString Integration::phraseButtonOk() {
 	return "OK";
 }

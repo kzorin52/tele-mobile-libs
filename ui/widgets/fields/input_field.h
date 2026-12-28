@@ -202,9 +202,7 @@ public:
 		rpl::producer<QString> placeholder = nullptr,
 		const TextWithTags &value = TextWithTags());
 
-	QAccessible::Role accessibilityRole() override {
-		return QAccessible::Role::EditableText;
-	}
+	QAccessible::Role accessibilityRole() override;
 	QString accessibilityName() override {
 		return _placeholderFull.current();
 	}

@@ -35,7 +35,11 @@ constexpr auto kPhoneSpeedDecay = 500.;
 constexpr auto kDesktopFlingInterval = crl::time(15);
 constexpr auto kDesktopCatchDelay = crl::time(40);
 constexpr auto kDesktopOverscrollMultiplier = 2;
-constexpr auto kPhoneOverscrollMultiplier = 8;
+constexpr auto kPhoneBandCoefficient = 0.55;
+constexpr auto kPhoneBandLimit = 0.95;
+constexpr auto kDirectionStart = 2.;
+constexpr auto kDirectionForced = 10.;
+constexpr auto kVelocityWindow = ulong(80);
 
 [[nodiscard]] bool SendTouchRightClick(
 		not_null<QWidget*> child,
@@ -81,10 +85,23 @@ int TouchFlickLimit() {
 	return PhoneMode() ? kPhoneFlickLimit : kMaxScrollFlick;
 }
 
-int TouchOverscrollMultiplier(bool pullSide) {
-	return (PhoneMode() && !pullSide)
-		? kPhoneOverscrollMultiplier
-		: kDesktopOverscrollMultiplier;
+int TouchOverscrollMultiplier() {
+	return PhoneMode() ? 1 : kDesktopOverscrollMultiplier;
+}
+
+float64 TouchBand(float64 distance, float64 size) {
+	return TouchBand(distance, size, kPhoneBandCoefficient);
+}
+
+float64 TouchBand(float64 distance, float64 size, float64 coefficient) {
+	const auto full = std::max(size, 1.);
+	return full * (1. - 1. / (distance * coefficient / full + 1.));
+}
+
+float64 TouchBandInverse(float64 shift, int size) {
+	const auto full = float64(std::max(size, 1));
+	const auto part = std::min(shift / full, kPhoneBandLimit);
+	return (full / kPhoneBandCoefficient) * part / (1. - part);
 }
 
 crl::time TouchCatchDelay() {
@@ -123,6 +140,44 @@ bool TouchFlingStep(QPoint speed, int *elapsed, QPoint *delta) {
 	return true;
 }
 
+std::optional<Qt::Orientation> TouchDirection(QPointF delta) {
+	const auto x = std::abs(delta.x());
+	const auto y = std::abs(delta.y());
+	if (x * x + y * y > kDirectionForced * kDirectionForced) {
+		return (x >= y) ? Qt::Horizontal : Qt::Vertical;
+	} else if (y > kDirectionStart && y > 2. * x) {
+		return Qt::Vertical;
+	} else if (x > kDirectionStart && x > 2. * y) {
+		return Qt::Horizontal;
+	}
+	return std::nullopt;
+}
+
+void TouchVelocity::reset() {
+	_samples.clear();
+}
+
+void TouchVelocity::add(QPointF position, ulong time) {
+	const auto old = [&](const Sample &sample) {
+		return (sample.time + kVelocityWindow < time);
+	};
+	_samples.erase(
+		begin(_samples),
+		ranges::find_if_not(_samples, old));
+	_samples.push_back({ position, time });
+}
+
+QPointF TouchVelocity::value(ulong now) const {
+	if (_samples.size() < 2) {
+		return {};
+	}
+	const auto &from = _samples.front();
+	const auto &till = _samples.back();
+	return (till.time > from.time && till.time + kVelocityWindow >= now)
+		? ((till.position - from.position) * 1000. / (till.time - from.time))
+		: QPointF();
+}
+
 void RequestDisplayFrame() {
 	auto chosen = (QWindow*)nullptr;
 	for (const auto window : QGuiApplication::topLevelWindows()) {
@@ -150,6 +205,7 @@ void TouchFlingTimer::setCallback(Fn<void()> callback) {
 
 void TouchFlingTimer::start() {
 #ifdef Q_OS_IOS
+	_frames.destroy();
 	_lastFrame = crl::now();
 	_timer.callEach(kFrameFallback);
 	crl::on_main_update_requests() | rpl::filter([=] {

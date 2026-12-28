@@ -566,6 +566,8 @@ void ScrollArea::touchScrollTimer() {
 			_touchTime += elapsed;
 		}
 		touchDeaccelerate(elapsed);
+	} else {
+		_touchScrollTimer.cancel();
 	}
 }
 

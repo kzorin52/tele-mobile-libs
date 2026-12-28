@@ -6,6 +6,7 @@
 //
 #include "ui/ui_phone_mode.h"
 
+#include "base/platform/base_platform_info.h"
 #include "styles/style_layers.h"
 
 #include <rpl/variable.h>
@@ -15,11 +16,7 @@
 namespace Ui {
 namespace {
 
-#ifdef Q_OS_IOS
-bool PhoneModeEnabled = true;
-#else // Q_OS_IOS
-bool PhoneModeEnabled = false;
-#endif // Q_OS_IOS
+bool PhoneModeEnabled = ::Platform::IsMobile();
 
 QSize PhoneViewportNow;
 
