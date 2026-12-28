@@ -200,6 +200,7 @@ struct Available {
 		NoWebview2,
 		NoWebKitGTK,
 		OldWindows,
+		NotSupported,
 	};
 	Error error = Error::None;
 	bool customSchemeRequests = false;

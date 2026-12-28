@@ -22,6 +22,8 @@ PRIVATE
     webview/webview_embed.h
     webview/webview_interface.h
 
+    webview/platform/ios/webview_ios.cpp
+
     webview/platform/mac/webview_mac.h
     webview/platform/mac/webview_mac.mm
 
