@@ -500,6 +500,12 @@ int ScrollLayer::ringHeight() const {
 		+ (_args.paintsAhead ? kAheadRows : (2 * kRemainderRows));
 }
 
+void ScrollLayer::showRemainder(float64 remainder) {
+	if (_active && _scrollAlive && !_args.scroll->touchMoving()) {
+		_args.scroll->showRemainder(remainder);
+	}
+}
+
 void ScrollLayer::restoreRemainder(float64 remainder) {
 	_restoredRemainder = remainder;
 }

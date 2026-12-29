@@ -207,6 +207,9 @@ public:
 	[[nodiscard]] int touchPosition() const;
 	bool touchScrollTo(int position);
 	void touchMotion(TouchMotion motion);
+	[[nodiscard]] bool touchMoving() const {
+		return (_touchMotion != TouchMotion::None);
+	}
 	void showRemainder(float64 remainder);
 	[[nodiscard]] float64 remainder() const {
 		return _remainder;

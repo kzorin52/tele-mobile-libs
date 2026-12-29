@@ -69,6 +69,7 @@ public:
 	[[nodiscard]] bool rendering() const;
 	[[nodiscard]] float64 remainder() const;
 	[[nodiscard]] int remainderPixels() const;
+	void showRemainder(float64 remainder);
 	void restoreRemainder(float64 remainder);
 
 private:
