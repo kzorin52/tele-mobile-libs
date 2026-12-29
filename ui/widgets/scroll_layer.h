@@ -12,6 +12,9 @@
 
 #include <QtGui/QRegion>
 
+#include <array>
+#include <optional>
+
 class QPainter;
 class QPaintEvent;
 
@@ -27,6 +30,8 @@ struct ScrollLayerFloating {
 	bool moves = false;
 };
 
+using ScrollLayerUnderKey = std::array<uint64, 5>;
+
 struct ScrollLayerArgs {
 	not_null<ElasticScroll*> scroll;
 	not_null<RpWidget*> content;
@@ -34,6 +39,7 @@ struct ScrollLayerArgs {
 	Fn<bool()> covered;
 	Fn<bool()> underChanged;
 	Fn<void(QPainter&, QRect)> paintUnder;
+	Fn<std::optional<ScrollLayerUnderKey>()> underShared;
 	Fn<std::vector<ScrollLayerFloating>()> floating;
 	Fn<void(QPainter&, QRect)> paintFloating;
 	Fn<std::optional<int>(int y, bool down)> prepareAhead;
@@ -48,6 +54,7 @@ public:
 	[[nodiscard]] static bool Painting();
 	[[nodiscard]] static bool Preparing();
 	static void InvalidateAll();
+	static void ReleaseMemory();
 	[[nodiscard]] static bool Starting();
 
 	void invalidate();
@@ -74,6 +81,8 @@ private:
 	void setActive(bool active);
 	void render();
 	void renderUnder();
+	[[nodiscard]] bool takeSharedUnder();
+	void shareUnder();
 	void renderContent();
 	void renderPart(QRect part);
 	void renderFloating();
@@ -107,6 +116,7 @@ private:
 	int _generation = -1;
 	int _ratio = 0;
 	bool _underValid = false;
+	bool _underShared = false;
 	bool _active = false;
 	bool _switching = false;
 	bool _rendering = false;

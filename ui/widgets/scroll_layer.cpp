@@ -33,9 +33,20 @@ constexpr auto kAheadStep = 96;
 constexpr auto kIdleDelay = crl::time(200);
 constexpr auto kIdleRows = 128;
 
+struct SharedUnder {
+	ScrollLayerUnderKey key = {};
+	int ratio = 0;
+	std::shared_ptr<Rhi::Snapshot> picture;
+};
+
 bool PaintingNow = false;
 bool PreparingNow = false;
 std::vector<not_null<ScrollLayer*>> Layers;
+
+[[nodiscard]] SharedUnder &LastUnder() {
+	static auto result = SharedUnder();
+	return result;
+}
 
 [[nodiscard]] int Wrap(int value, int limit) {
 	const auto result = value % limit;
@@ -77,7 +88,13 @@ bool ScrollLayer::Painting() {
 	return PaintingNow;
 }
 
+void ScrollLayer::ReleaseMemory() {
+	LastUnder() = SharedUnder();
+	Rhi::Layer::ReleaseMemory();
+}
+
 void ScrollLayer::InvalidateAll() {
+	LastUnder() = SharedUnder();
 	for (const auto &layer : Layers) {
 		layer->invalidate();
 	}
@@ -161,6 +178,7 @@ void ScrollLayer::refresh() {
 }
 
 void ScrollLayer::invalidate() {
+	LastUnder() = SharedUnder();
 	dropContent();
 	_underValid = false;
 	if (_layer) {
@@ -263,9 +281,6 @@ void ScrollLayer::render() {
 		dropContent();
 		_underValid = false;
 		_buffer = QImage();
-		if (_args.paintUnder) {
-			_layer->resetTexture(kUnderTexture, size * ratio);
-		}
 		_layer->resetTexture(
 			kContentTexture,
 			QSize(size.width(), ringHeight()) * ratio);
@@ -279,8 +294,15 @@ void ScrollLayer::render() {
 void ScrollLayer::renderUnder() {
 	const auto changed = _args.underChanged();
 	if (_underValid && !changed) {
+		shareUnder();
 		return;
 	}
+	_underShared = takeSharedUnder();
+	if (_underShared) {
+		_underValid = true;
+		return;
+	}
+	_layer->resetTexture(kUnderTexture, _size * _ratio);
 	auto image = QImage(
 		_size * _ratio,
 		QImage::Format_ARGB32_Premultiplied);
@@ -292,6 +314,38 @@ void ScrollLayer::renderUnder() {
 	image.setDevicePixelRatio(1.);
 	_layer->upload(kUnderTexture, QPoint(), std::move(image));
 	_underValid = true;
+}
+
+bool ScrollLayer::takeSharedUnder() {
+	const auto &last = LastUnder();
+	const auto key = (last.picture && _args.underShared)
+		? _args.underShared()
+		: std::nullopt;
+	if (!key
+		|| *key != last.key
+		|| last.ratio != _ratio
+		|| last.picture->lost()
+		|| last.picture->size() != _size * _ratio) {
+		return false;
+	}
+	_layer->showSnapshot(kUnderTexture, last.picture);
+	return true;
+}
+
+void ScrollLayer::shareUnder() {
+	if (_underShared || !_args.underShared) {
+		return;
+	}
+	const auto key = _args.underShared();
+	auto picture = key ? _layer->shareTexture(kUnderTexture) : nullptr;
+	if (picture) {
+		_underShared = true;
+		LastUnder() = {
+			.key = *key,
+			.ratio = _ratio,
+			.picture = std::move(picture),
+		};
+	}
 }
 
 void ScrollLayer::renderContent() {

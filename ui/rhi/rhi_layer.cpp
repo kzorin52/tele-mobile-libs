@@ -73,10 +73,19 @@ void DrawQuad(
 
 class Snapshot::Private final {
 public:
-	Private(QRhi *rhi, std::shared_ptr<QRhiTexture> texture)
+	enum class Origin {
+		Rendered,
+		Uploaded,
+	};
+
+	Private(
+		QRhi *rhi,
+		std::shared_ptr<QRhiTexture> texture,
+		Origin origin)
 	: _rhi(rhi)
 	, _texture(std::move(texture))
-	, _size(_texture->pixelSize()) {
+	, _size(_texture->pixelSize())
+	, _origin(origin) {
 		_rhi->addCleanupCallback(this, [=](QRhi*) {
 			_texture = nullptr;
 			_rhi = nullptr;
@@ -97,11 +106,15 @@ public:
 	[[nodiscard]] bool lost() const {
 		return !_texture;
 	}
+	[[nodiscard]] bool rendered() const {
+		return (_origin == Origin::Rendered);
+	}
 
 private:
 	QRhi *_rhi = nullptr;
 	std::shared_ptr<QRhiTexture> _texture;
 	const QSize _size;
+	const Origin _origin;
 
 };
 
@@ -110,9 +123,12 @@ public:
 	explicit Private(not_null<Layer*> widget);
 	~Private();
 
+	static void ReleaseMemory();
+
 	void resetTexture(int index, QSize size);
 	void upload(int index, QPoint to, QImage image);
 	void showSnapshot(int index, std::shared_ptr<Snapshot> snapshot);
+	[[nodiscard]] std::shared_ptr<Snapshot> shareTexture(int index);
 
 	Fn<void(QPainter&)> holes;
 	Fn<void(const QRegion&)> dirty;
@@ -132,7 +148,38 @@ private:
 		int texture = 0;
 		bool blend = false;
 	};
+	struct Shared {
+		QRhi *rhi = nullptr;
+		QVector<quint32> format;
+		std::shared_ptr<QRhiSampler> sampler;
+		std::shared_ptr<QRhiGraphicsPipeline> opaque;
+		std::shared_ptr<QRhiGraphicsPipeline> blended;
+		Texture white;
+	};
 	class LastFrame;
+
+	[[nodiscard]] static std::vector<std::shared_ptr<Shared>> &AllShared();
+	[[nodiscard]] static std::shared_ptr<Shared> CreateShared(
+		QRhi *rhi,
+		QRhiRenderPassDescriptor *renderPass,
+		QRhiResourceUpdateBatch *updates);
+	[[nodiscard]] static std::shared_ptr<QRhiGraphicsPipeline> CreatePipeline(
+		QRhi *rhi,
+		QRhiRenderPassDescriptor *renderPass,
+		QRhiShaderResourceBindings *bindings,
+		bool blend);
+	[[nodiscard]] static bool EnsureTexture(
+		Texture &entry,
+		QRhi *rhi,
+		QRhiSampler *sampler);
+	[[nodiscard]] static bool CreateBindings(
+		Texture &entry,
+		QRhiTexture *texture,
+		QRhi *rhi,
+		QRhiSampler *sampler);
+	static void ApplyUploads(
+		Texture &entry,
+		QRhiResourceUpdateBatch *updates);
 
 	void prepare(
 		QRhi *rhi,
@@ -151,21 +198,14 @@ private:
 	void release();
 	[[nodiscard]] bool ensureCreated(
 		QRhi *rhi,
-		QRhiRenderPassDescriptor *renderPass);
-	[[nodiscard]] bool ensureTexture(Texture &texture);
-	[[nodiscard]] bool createBindings(Texture &entry, QRhiTexture *texture);
-	[[nodiscard]] std::unique_ptr<QRhiGraphicsPipeline> createPipeline(
 		QRhiRenderPassDescriptor *renderPass,
-		bool blend);
-	void applyUploads(Texture &texture, QRhiResourceUpdateBatch *updates);
+		QRhiResourceUpdateBatch *updates);
+	[[nodiscard]] bool ensureTexture(Texture &entry);
 
 	const not_null<Layer*> _widget;
 	QRhi *_rhi = nullptr;
-	std::shared_ptr<QRhiSampler> _sampler;
+	std::shared_ptr<Shared> _shared;
 	std::unique_ptr<QRhiBuffer> _vertices;
-	std::shared_ptr<QRhiGraphicsPipeline> _opaque;
-	std::shared_ptr<QRhiGraphicsPipeline> _blended;
-	Texture _white;
 	std::vector<Texture> _textures;
 	std::vector<Vertex> _data;
 	std::vector<Draw> _draws;
@@ -177,16 +217,16 @@ private:
 class Layer::Private::LastFrame final : public QPlatformCompositedLayer {
 public:
 	explicit LastFrame(const Private &layer)
-	: _sampler(layer._sampler)
+	: _shared(layer._shared)
 	, _data(layer._data)
 	, _target(layer._target) {
 		_parts.reserve(layer._draws.size());
 		for (const auto &draw : layer._draws) {
 			const auto &entry = (draw.texture < 0)
-				? layer._white
+				? _shared->white
 				: layer._textures[draw.texture];
 			_parts.push_back({
-				.pipeline = draw.blend ? layer._blended : layer._opaque,
+				.pipeline = draw.blend ? _shared->blended : _shared->opaque,
 				.bindings = entry.bindings,
 				.texture = entry.texture,
 				.snapshot = entry.snapshot,
@@ -241,7 +281,7 @@ private:
 		std::shared_ptr<Snapshot> snapshot;
 	};
 
-	const std::shared_ptr<QRhiSampler> _sampler;
+	const std::shared_ptr<Shared> _shared;
 	const std::vector<Vertex> _data;
 	const QSize _target;
 	std::vector<Part> _parts;
@@ -262,7 +302,6 @@ std::shared_ptr<QPlatformCompositedLayer> Layer::Private::lastFrame() const {
 #endif // QT_COMPOSITION_COPY
 
 Layer::Private::Private(not_null<Layer*> widget) : _widget(widget) {
-	_white.size = QSize(1, 1);
 }
 
 Layer::Private::~Private() {
@@ -273,16 +312,12 @@ Layer::Private::~Private() {
 
 void Layer::Private::release() {
 	_draws.clear();
-	_opaque = nullptr;
-	_blended = nullptr;
 	_vertices = nullptr;
-	_white.bindings = nullptr;
-	_white.texture = nullptr;
 	for (auto &entry : _textures) {
 		entry.bindings = nullptr;
 		entry.texture = nullptr;
 	}
-	_sampler = nullptr;
+	_shared = nullptr;
 	_rhi = nullptr;
 	++generation;
 	crl::on_main(_widget, [widget = _widget] { widget->update(); });
@@ -313,11 +348,97 @@ void Layer::Private::upload(int index, QPoint to, QImage image) {
 	_textures[index].uploads.emplace_back(to, std::move(image));
 }
 
-std::unique_ptr<QRhiGraphicsPipeline> Layer::Private::createPipeline(
+std::shared_ptr<Snapshot> Layer::Private::shareTexture(int index) {
+	auto &entry = _textures[index];
+	if (entry.snapshot) {
+		return entry.snapshot;
+	} else if (!entry.texture || !entry.uploads.empty()) {
+		return nullptr;
+	}
+	entry.snapshot = std::shared_ptr<Snapshot>(new Snapshot(
+		std::make_unique<Snapshot::Private>(
+			_rhi,
+			base::take(entry.texture),
+			Snapshot::Private::Origin::Uploaded)));
+	return entry.snapshot;
+}
+
+auto Layer::Private::AllShared() -> std::vector<std::shared_ptr<Shared>> & {
+	static auto result = std::vector<std::shared_ptr<Shared>>();
+	return result;
+}
+
+void Layer::Private::ReleaseMemory() {
+	auto released = std::vector<QRhi*>();
+	for (const auto &shared : AllShared()) {
+		if (!ranges::contains(released, shared->rhi)) {
+			shared->rhi->releaseCachedResources();
+			released.push_back(shared->rhi);
+		}
+	}
+}
+
+auto Layer::Private::CreateShared(
+		QRhi *rhi,
 		QRhiRenderPassDescriptor *renderPass,
-		bool blend) {
-	auto result = std::unique_ptr<QRhiGraphicsPipeline>(
-		_rhi->newGraphicsPipeline());
+		QRhiResourceUpdateBatch *updates) -> std::shared_ptr<Shared> {
+	auto &all = AllShared();
+	auto format = renderPass->serializedFormat();
+	const auto i = ranges::find_if(all, [&](const auto &shared) {
+		return (shared->rhi == rhi) && (shared->format == format);
+	});
+	if (i != end(all)) {
+		return *i;
+	}
+	auto result = std::make_shared<Shared>();
+	result->rhi = rhi;
+	result->format = std::move(format);
+	result->sampler.reset(rhi->newSampler(
+		QRhiSampler::Linear,
+		QRhiSampler::Linear,
+		QRhiSampler::None,
+		QRhiSampler::ClampToEdge,
+		QRhiSampler::Repeat));
+	result->white.size = QSize(1, 1);
+	if (!result->sampler->create()
+		|| !EnsureTexture(result->white, rhi, result->sampler.get())) {
+		return nullptr;
+	}
+	const auto pipeline = [&](bool blend) {
+		return CreatePipeline(
+			rhi,
+			renderPass,
+			result->white.bindings.get(),
+			blend);
+	};
+	result->opaque = pipeline(false);
+	result->blended = pipeline(true);
+	if (!result->opaque || !result->blended) {
+		return nullptr;
+	}
+	auto white = QImage(1, 1, QImage::Format_ARGB32_Premultiplied);
+	white.fill(Qt::white);
+	result->white.uploads.emplace_back(QPoint(), std::move(white));
+	ApplyUploads(result->white, updates);
+	if (ranges::none_of(all, [&](const auto &shared) {
+		return (shared->rhi == rhi);
+	})) {
+		rhi->addCleanupCallback(&all, [](QRhi *rhi) {
+			auto &all = AllShared();
+			all.erase(ranges::remove(all, rhi, &Shared::rhi), end(all));
+		});
+	}
+	all.push_back(result);
+	return result;
+}
+
+auto Layer::Private::CreatePipeline(
+		QRhi *rhi,
+		QRhiRenderPassDescriptor *renderPass,
+		QRhiShaderResourceBindings *bindings,
+		bool blend) -> std::shared_ptr<QRhiGraphicsPipeline> {
+	auto result = std::shared_ptr<QRhiGraphicsPipeline>(
+		rhi->newGraphicsPipeline());
 	auto target = QRhiGraphicsPipeline::TargetBlend();
 	target.enable = blend;
 	target.srcColor = target.srcAlpha = QRhiGraphicsPipeline::One;
@@ -356,37 +477,50 @@ std::unique_ptr<QRhiGraphicsPipeline> Layer::Private::createPipeline(
 		},
 	});
 	result->setVertexInputLayout(layout);
-	result->setShaderResourceBindings(_white.bindings.get());
+	result->setShaderResourceBindings(bindings);
 	result->setRenderPassDescriptor(renderPass);
 	return result->create() ? std::move(result) : nullptr;
 }
 
 bool Layer::Private::ensureTexture(Texture &entry) {
+	return EnsureTexture(entry, _rhi, _shared->sampler.get());
+}
+
+bool Layer::Private::EnsureTexture(
+		Texture &entry,
+		QRhi *rhi,
+		QRhiSampler *sampler) {
 	if (entry.snapshot) {
-		const auto texture = entry.snapshot->_private->texture(_rhi);
-		return texture && (entry.bindings || createBindings(entry, texture));
+		const auto texture = entry.snapshot->_private->texture(rhi);
+		return texture
+			&& (entry.bindings
+				|| CreateBindings(entry, texture, rhi, sampler));
 	} else if (entry.texture) {
 		return true;
 	} else if (entry.size.isEmpty()) {
 		return false;
 	}
-	entry.texture.reset(_rhi->newTexture(QRhiTexture::BGRA8, entry.size));
+	entry.texture.reset(rhi->newTexture(QRhiTexture::BGRA8, entry.size));
 	if (!entry.texture->create()
-		|| !createBindings(entry, entry.texture.get())) {
+		|| !CreateBindings(entry, entry.texture.get(), rhi, sampler)) {
 		entry.texture = nullptr;
 		return false;
 	}
 	return true;
 }
 
-bool Layer::Private::createBindings(Texture &entry, QRhiTexture *texture) {
-	entry.bindings.reset(_rhi->newShaderResourceBindings());
+bool Layer::Private::CreateBindings(
+		Texture &entry,
+		QRhiTexture *texture,
+		QRhi *rhi,
+		QRhiSampler *sampler) {
+	entry.bindings.reset(rhi->newShaderResourceBindings());
 	entry.bindings->setBindings({
 		QRhiShaderResourceBinding::sampledTexture(
 			0,
 			QRhiShaderResourceBinding::FragmentStage,
 			texture,
-			_sampler.get()),
+			sampler),
 	});
 	if (!entry.bindings->create()) {
 		entry.bindings = nullptr;
@@ -397,7 +531,8 @@ bool Layer::Private::createBindings(Texture &entry, QRhiTexture *texture) {
 
 bool Layer::Private::ensureCreated(
 		QRhi *rhi,
-		QRhiRenderPassDescriptor *renderPass) {
+		QRhiRenderPassDescriptor *renderPass,
+		QRhiResourceUpdateBatch *updates) {
 	if (_rhi != rhi) {
 		if (_rhi) {
 			_rhi->removeCleanupCallback(this);
@@ -406,36 +541,13 @@ bool Layer::Private::ensureCreated(
 		_rhi = rhi;
 		_rhi->addCleanupCallback(this, [=](QRhi*) { release(); });
 	}
-	if (_blended) {
-		return true;
+	if (!_shared) {
+		_shared = CreateShared(rhi, renderPass, updates);
 	}
-	if (!_sampler) {
-		_sampler.reset(rhi->newSampler(
-			QRhiSampler::Linear,
-			QRhiSampler::Linear,
-			QRhiSampler::None,
-			QRhiSampler::ClampToEdge,
-			QRhiSampler::Repeat));
-		if (!_sampler->create()) {
-			_sampler = nullptr;
-			return false;
-		}
-	}
-	if (!ensureTexture(_white)) {
-		return false;
-	}
-	auto white = QImage(1, 1, QImage::Format_ARGB32_Premultiplied);
-	white.fill(Qt::white);
-	_white.uploads.clear();
-	_white.uploads.emplace_back(QPoint(), std::move(white));
-	_opaque = createPipeline(renderPass, false);
-	if (_opaque) {
-		_blended = createPipeline(renderPass, true);
-	}
-	return (_blended != nullptr);
+	return (_shared != nullptr);
 }
 
-void Layer::Private::applyUploads(
+void Layer::Private::ApplyUploads(
 		Texture &entry,
 		QRhiResourceUpdateBatch *updates) {
 	for (auto &[to, image] : base::take(entry.uploads)) {
@@ -457,19 +569,20 @@ void Layer::Private::prepare(
 	_draws.clear();
 	_data.clear();
 	_target = target;
-	if (!ensureCreated(rhi, renderPass)) {
+	if (!ensureCreated(rhi, renderPass, updates)) {
 		return;
 	}
-	applyUploads(_white, updates);
 	for (auto &entry : _textures) {
 		if (!entry.uploads.empty() && ensureTexture(entry)) {
-			applyUploads(entry, updates);
+			ApplyUploads(entry, updates);
 		}
 	}
 	const auto up = rhi->isYUpInNDC();
 	const auto limits = QRectF(clip);
 	for (const auto &quad : quads) {
-		auto &entry = (quad.texture < 0) ? _white : _textures[quad.texture];
+		auto &entry = (quad.texture < 0)
+			? _shared->white
+			: _textures[quad.texture];
 		const auto full = quad.to.translated(geometry.topLeft());
 		const auto to = full.intersected(limits);
 		const auto ready = entry.snapshot
@@ -478,7 +591,9 @@ void Layer::Private::prepare(
 		if (!ready || to.isEmpty()) {
 			continue;
 		}
-		const auto flip = entry.snapshot && rhi->isYUpInFramebuffer();
+		const auto flip = entry.snapshot
+			&& entry.snapshot->_private->rendered()
+			&& rhi->isYUpInFramebuffer();
 		const auto scale = QPointF(
 			quad.from.width() / full.width(),
 			quad.from.height() / full.height());
@@ -551,9 +666,9 @@ void Layer::Private::draw(QRhiCommandBuffer *cb) {
 	for (const auto &draw : _draws) {
 		DrawQuad(
 			cb,
-			draw.blend ? _blended.get() : _opaque.get(),
+			(draw.blend ? _shared->blended : _shared->opaque).get(),
 			((draw.texture < 0)
-				? _white.bindings.get()
+				? _shared->white.bindings.get()
 				: _textures[draw.texture].bindings.get()),
 			_vertices.get(),
 			offset,
@@ -607,7 +722,10 @@ std::shared_ptr<Snapshot> Snapshot::Take(
 		: nullptr;
 	return texture
 		? std::shared_ptr<Snapshot>(new Snapshot(
-			std::make_unique<Private>(rhi, std::move(texture))))
+			std::make_unique<Private>(
+				rhi,
+				std::move(texture),
+				Private::Origin::Rendered)))
 		: nullptr;
 #else // QT_COMPOSITION_COPY
 	return nullptr;
@@ -643,6 +761,11 @@ public:
 	void upload(int index, QPoint to, QImage image) {
 	}
 	void showSnapshot(int index, std::shared_ptr<Snapshot> snapshot) {
+	}
+	[[nodiscard]] std::shared_ptr<Snapshot> shareTexture(int index) {
+		return nullptr;
+	}
+	static void ReleaseMemory() {
 	}
 
 	Fn<void(QPainter&)> holes;
@@ -732,6 +855,14 @@ void Layer::upload(int index, QPoint to, QImage image) {
 
 void Layer::showSnapshot(int index, std::shared_ptr<Snapshot> snapshot) {
 	_private->showSnapshot(index, std::move(snapshot));
+}
+
+std::shared_ptr<Snapshot> Layer::shareTexture(int index) {
+	return _private->shareTexture(index);
+}
+
+void Layer::ReleaseMemory() {
+	Private::ReleaseMemory();
 }
 
 void Layer::setQuads(std::vector<LayerQuad> quads) {

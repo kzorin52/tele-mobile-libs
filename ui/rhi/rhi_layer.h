@@ -43,6 +43,7 @@ private:
 class Layer final : public RpWidget {
 public:
 	[[nodiscard]] static bool Available();
+	static void ReleaseMemory();
 
 	Layer(QWidget *parent, Fn<void()> render);
 	~Layer();
@@ -59,6 +60,7 @@ public:
 	void resetTexture(int index, QSize size);
 	void upload(int index, QPoint to, QImage image);
 	void showSnapshot(int index, std::shared_ptr<Snapshot> snapshot);
+	[[nodiscard]] std::shared_ptr<Snapshot> shareTexture(int index);
 	void setQuads(std::vector<LayerQuad> quads);
 
 	[[nodiscard]] int generation() const;
