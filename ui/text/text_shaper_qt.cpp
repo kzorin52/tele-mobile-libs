@@ -299,7 +299,10 @@ void ShapedItem::draw(
 	item.f = &font;
 	item.chars = entry.chars + fromOffset;
 	item.num_chars = tillOffset - fromOffset;
-	item.fontEngine = FontEngineFor(font, *entry.si);
+	const auto &backend = _shaper->backend();
+	item.fontEngine = (backend.cached
+		? backend.cached->parts[_index].engine
+		: backend.fontEngines[_index]).data();
 	item.logClusters = entry.logClusters + fromOffset;
 	item.width = QFixed::fromFixed(width(fromOffset, tillOffset).raw());
 	item.justified = false;
@@ -371,6 +374,13 @@ void Paragraph::clear() {
 
 bool Paragraph::ready() const {
 	return state().pending.t || !state().analysis.isEmpty();
+}
+
+std::shared_ptr<void> Paragraph::shared() const {
+	return nullptr;
+}
+
+void Paragraph::adopt(std::shared_ptr<void> shared) {
 }
 
 void Paragraph::resolve(
@@ -628,6 +638,10 @@ LineShaper::Backend &LineShaper::backend() {
 
 const LineShaper::Backend &LineShaper::backend() const {
 	return *std::launder(reinterpret_cast<const Backend*>(_storage));
+}
+
+bool LineShaper::OutlivesPaint() {
+	return false;
 }
 
 int LineShaper::itemCount() const {
