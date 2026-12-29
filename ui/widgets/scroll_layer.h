@@ -28,6 +28,7 @@ struct ScrollLayerFloating {
 	QRect rect;
 	int state = 0;
 	bool moves = false;
+	bool stuck = false;
 };
 
 using ScrollLayerUnderKey = std::array<uint64, 5>;
@@ -66,6 +67,9 @@ public:
 	}
 	[[nodiscard]] bool covers(QPaintDevice *device) const;
 	[[nodiscard]] bool rendering() const;
+	[[nodiscard]] float64 remainder() const;
+	[[nodiscard]] int remainderPixels() const;
+	void restoreRemainder(float64 remainder);
 
 private:
 	void refresh();
@@ -75,6 +79,7 @@ private:
 		QRect rect;
 		int state = 0;
 		bool valid = false;
+		bool stuck = false;
 	};
 
 	[[nodiscard]] bool storeIs(QPaintDevice *device) const;
@@ -94,6 +99,8 @@ private:
 	void contentDirty(const QRegion &region);
 	[[nodiscard]] QImage acquireImage(QSize size);
 	[[nodiscard]] int ringHeight() const;
+	void moved();
+	void showRestoredRemainder();
 	[[nodiscard]] QRect ringRect(QRect visible) const;
 	void clear();
 
@@ -108,6 +115,7 @@ private:
 	base::Timer _idleTimer;
 	crl::time _movedAt = 0;
 	int _movedTo = 0;
+	float64 _restoredRemainder = 0.;
 	int _preparedTill = 0;
 	bool _movingDown = false;
 	bool _covered = false;
@@ -119,6 +127,7 @@ private:
 	bool _underShared = false;
 	bool _active = false;
 	bool _switching = false;
+	bool _scrollAlive = true;
 	bool _rendering = false;
 
 };

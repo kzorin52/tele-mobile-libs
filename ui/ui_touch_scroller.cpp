@@ -130,7 +130,8 @@ void TouchScroller::drag() {
 	_limits = range();
 	_lastFrame = 0.;
 	runClock(true);
-	_kinetics.drag(_axis, _applied, _limits);
+	const auto remainder = _host.remainder ? _host.remainder(_axis) : 0.;
+	_kinetics.drag(_axis, _applied + remainder, _limits);
 	report(TouchMotion::Drag);
 }
 
@@ -210,6 +211,17 @@ void TouchScroller::stop() {
 
 void TouchScroller::finish() {
 	stopFrames();
+	const auto limits = range();
+	if (_host.remainder
+		&& _applied == _host.position(_axis)
+		&& _applied >= limits.restFrom
+		&& _applied <= limits.restTill) {
+		const auto shown = _applied + _host.remainder(_axis);
+		applyRemainder(std::clamp(
+			shown,
+			limits.restFrom,
+			limits.restTill) - _applied);
+	}
 	report(TouchMotion::None);
 }
 
@@ -228,14 +240,25 @@ void TouchScroller::sync() {
 }
 
 void TouchScroller::apply() {
-	const auto position = int(base::SafeRound(_kinetics.position()));
+	if (applyPosition(int(base::SafeRound(_kinetics.position())))) {
+		applyRemainder(_kinetics.position() - _applied);
+	}
+}
+
+void TouchScroller::applyRemainder(float64 remainder) {
+	if (_host.showRemainder) {
+		_host.showRemainder(_axis, remainder);
+	}
+}
+
+bool TouchScroller::applyPosition(int position) {
 	if (_applied == position) {
-		return;
+		return true;
 	}
 	const auto weak = base::make_weak(this);
 	const auto scrolled = _host.scroll(_axis, position);
 	if (!weak) {
-		return;
+		return false;
 	}
 	_applied = _host.position(_axis);
 	_limits = range();
@@ -245,6 +268,7 @@ void TouchScroller::apply() {
 	if (!scrolled && _kinetics.moving()) {
 		_kinetics.stop();
 	}
+	return true;
 }
 
 void TouchScroller::report(TouchMotion motion) {

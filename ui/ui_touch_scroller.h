@@ -21,6 +21,8 @@ struct TouchScrollerHost {
 	Fn<int(Qt::Orientation)> position;
 	Fn<bool(Qt::Orientation, int)> scroll;
 	Fn<void(Qt::Orientation, TouchMotion)> motion;
+	Fn<float64(Qt::Orientation)> remainder;
+	Fn<void(Qt::Orientation, float64)> showRemainder;
 };
 
 class TouchScroller final : public base::has_weak_ptr {
@@ -48,6 +50,8 @@ private:
 	void finish();
 	void sync();
 	void apply();
+	[[nodiscard]] bool applyPosition(int position);
+	void applyRemainder(float64 remainder);
 	void report(TouchMotion motion);
 	[[nodiscard]] std::optional<Qt::Orientation> chooseAxis() const;
 	[[nodiscard]] TouchRange range() const;

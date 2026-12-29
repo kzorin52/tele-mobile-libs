@@ -18,6 +18,8 @@
 #include <QtGui/QPainter>
 #include <QtGui/QtEvents>
 
+#include <cmath>
+
 namespace Ui {
 namespace {
 
@@ -30,6 +32,7 @@ constexpr auto kScrollingTimeout = crl::time(100);
 constexpr auto kPrepareStep = 64;
 constexpr auto kAheadRows = 192;
 constexpr auto kAheadStep = 96;
+constexpr auto kRemainderRows = 1;
 constexpr auto kIdleDelay = crl::time(200);
 constexpr auto kIdleRows = 128;
 
@@ -66,12 +69,17 @@ ScrollLayer::ScrollLayer(ScrollLayerArgs &&args)
 		return base::EventFilterResult::Continue;
 	});
 	InvokeQueued(_args.content, crl::guard(&_context, [=] { refresh(); }));
+	_args.scroll->lifetime().add(crl::guard(&_context, [=] {
+		_scrollAlive = false;
+	}));
 	Layers.push_back(this);
 }
 
 ScrollLayer::~ScrollLayer() {
 	Layers.erase(ranges::remove(Layers, not_null(this)), end(Layers));
-	_args.scroll->setContentLayered(false);
+	if (_scrollAlive) {
+		_args.scroll->setContentLayered(false);
+	}
 	delete _layer;
 }
 
@@ -144,7 +152,8 @@ void ScrollLayer::updateAllLater() {
 		return;
 	}
 	const auto top = -_args.content->y();
-	for (auto y = 0; y < _size.height(); y += kIdleRows) {
+	const auto till = _size.height() + kRemainderRows;
+	for (auto y = -kRemainderRows; y < till; y += kIdleRows) {
 		_late.push_back({ 0, top + y, _size.width(), kIdleRows });
 	}
 	for (auto &sprite : _sprites) {
@@ -191,7 +200,9 @@ void ScrollLayer::setActive(bool active) {
 		return;
 	}
 	_active = active;
-	_args.scroll->setContentLayered(active);
+	_args.scroll->setContentLayered(active, active
+		? crl::guard(&_context, [=] { moved(); })
+		: Fn<void()>());
 	if (!active) {
 		delete _layer;
 		clear();
@@ -208,6 +219,9 @@ void ScrollLayer::setActive(bool active) {
 	) | rpl::filter([](not_null<QEvent*> e) {
 		return (e->type() == QEvent::Hide);
 	}) | rpl::on_next([=] {
+		if (_scrollAlive) {
+			_args.scroll->showRemainder(0.);
+		}
 		clear();
 	}, _layer->lifetime());
 	base::install_event_filter(_layer, _args.content, [=](
@@ -216,9 +230,7 @@ void ScrollLayer::setActive(bool active) {
 			const auto y = _args.content->y();
 			_movingDown = (y < _movedTo);
 			_movedTo = y;
-			_movedAt = crl::now();
-			_layer->update();
-			updateWhenIdle();
+			moved();
 		}
 		return base::EventFilterResult::Continue;
 	});
@@ -233,6 +245,12 @@ void ScrollLayer::setActive(bool active) {
 	});
 	_layer->setWholeRepaint([=] { _parentRepainted = true; });
 	_layer->show();
+}
+
+void ScrollLayer::moved() {
+	_movedAt = crl::now();
+	_layer->update();
+	updateWhenIdle();
 }
 
 void ScrollLayer::contentDirty(const QRegion &region) {
@@ -285,6 +303,7 @@ void ScrollLayer::render() {
 			kContentTexture,
 			QSize(size.width(), ringHeight()) * ratio);
 	}
+	showRestoredRemainder();
 	if (_args.paintUnder) {
 		renderUnder();
 	}
@@ -352,7 +371,9 @@ void ScrollLayer::renderContent() {
 	const auto started = crl::profile();
 	const auto content = _args.content;
 	const auto position = content->pos();
-	const auto visible = QRect(-position, _size).intersected(content->rect());
+	const auto visible = QRect(-position, _size).marginsAdded(
+		{ 0, kRemainderRows, 0, kRemainderRows }
+	).intersected(content->rect());
 
 	if (_args.floating) {
 		renderFloating();
@@ -438,13 +459,16 @@ void ScrollLayer::renderContent() {
 			.blend = false,
 		});
 	}
+	const auto shift = QPoint(0, -remainderPixels());
 	if (!visible.isEmpty()) {
 		const auto to = QRect(
 			visible.topLeft() + position,
 			visible.size());
 		quads.push_back({
 			.texture = kContentTexture,
-			.to = QRectF(QPointF(to.topLeft() * _ratio), to.size() * _ratio),
+			.to = QRectF(
+				QPointF(to.topLeft() * _ratio + shift),
+				to.size() * _ratio),
 			.from = QRectF(
 				visible.x() * _ratio,
 				Wrap(visible.y() * _ratio, ringHeight() * _ratio),
@@ -460,7 +484,10 @@ void ScrollLayer::renderContent() {
 			const auto size = to.size() * _ratio;
 			quads.push_back({
 				.texture = kSpriteTextures + i,
-				.to = QRectF(QPointF(to.topLeft() * _ratio), size),
+				.to = QRectF(
+					QPointF(to.topLeft() * _ratio
+						+ (sprite.stuck ? QPoint() : shift)),
+					size),
 				.from = QRectF(QPointF(), size),
 			});
 		}
@@ -469,7 +496,32 @@ void ScrollLayer::renderContent() {
 }
 
 int ScrollLayer::ringHeight() const {
-	return _size.height() + (_args.paintsAhead ? kAheadRows : 0);
+	return _size.height()
+		+ (_args.paintsAhead ? kAheadRows : (2 * kRemainderRows));
+}
+
+void ScrollLayer::restoreRemainder(float64 remainder) {
+	_restoredRemainder = remainder;
+}
+
+void ScrollLayer::showRestoredRemainder() {
+	const auto y = _args.content->y();
+	const auto height = _args.content->height();
+	if (!_restoredRemainder || height <= _size.height()) {
+		return;
+	}
+	const auto remainder = base::take(_restoredRemainder);
+	if (y < 0 && y + height > _size.height()) {
+		_args.scroll->showRemainder(remainder);
+	}
+}
+
+float64 ScrollLayer::remainder() const {
+	return _args.scroll->remainder();
+}
+
+int ScrollLayer::remainderPixels() const {
+	return int(std::floor(_args.scroll->remainder() * _ratio + 0.5));
 }
 
 QRect ScrollLayer::ringRect(QRect visible) const {
@@ -593,6 +645,7 @@ void ScrollLayer::renderFloating() {
 			i->valid = false;
 		}
 		i->state = entry.state;
+		i->stuck = entry.stuck;
 		i->rect = entry.rect;
 		if (i->valid) {
 			continue;

@@ -1258,6 +1258,10 @@ void ElasticScroll::handleTouchEvent(QTouchEvent *e) {
 				.motion = [=](Qt::Orientation, TouchMotion motion) {
 					touchMotion(motion);
 				},
+				.remainder = [=](Qt::Orientation) { return remainder(); },
+				.showRemainder = [=](Qt::Orientation, float64 remainder) {
+					showRemainder(remainder);
+				},
 			}, [=](bool pressing) { _touchMaybePressing = pressing; });
 		}
 		_touchArea->handle(e);
@@ -1500,6 +1504,32 @@ bool ElasticScroll::touchScrollTo(int position) {
 	return true;
 }
 
+void ElasticScroll::setContentLayered(
+		bool layered,
+		Fn<void()> remainderChanged) {
+	_contentLayered = layered;
+	_remainderChanged = std::move(remainderChanged);
+	_remainder = 0.;
+}
+
+void ElasticScroll::showRemainder(float64 remainder) {
+	const auto position = touchPosition();
+	const auto max = std::max(
+		_state.fullSize - (_state.visibleTill - _state.visibleFrom),
+		0);
+	const auto before = (position < 0) || (!position && remainder < 0.);
+	const auto after = (position > max)
+		|| (position == max && remainder > 0.);
+	if ((before && _overscrollTypeFrom != OverscrollType::Real)
+		|| (after && _overscrollTypeTill != OverscrollType::Real)) {
+		remainder = 0.;
+	}
+	if (_remainder != remainder && _remainderChanged) {
+		_remainder = remainder;
+		_remainderChanged();
+	}
+}
+
 void ElasticScroll::touchMotion(TouchMotion motion) {
 	if (_touchMotion == motion) {
 		return;
@@ -1637,6 +1667,11 @@ void ElasticScroll::applyScrollTo(int position, bool synthMouseMove) {
 		_vertical ? (-position - _contentBottomInset) : _widget->y());
 	if (weak && _contentLayered) {
 		_widget->setAttribute(Qt::WA_UpdatesDisabled, false);
+		const auto max = _state.fullSize
+			- (_state.visibleTill - _state.visibleFrom);
+		if (position <= 0 || position >= max) {
+			showRemainder(0.);
+		}
 	}
 	if (weak) {
 		const auto now = _widget->geometry();

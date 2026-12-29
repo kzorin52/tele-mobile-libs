@@ -142,9 +142,9 @@ public:
 	[[nodiscard]] QWidget *widget() const;
 
 	void updateBars();
-	void setContentLayered(bool layered) {
-		_contentLayered = layered;
-	}
+	void setContentLayered(
+		bool layered,
+		Fn<void()> remainderChanged = nullptr);
 
 	auto scrollTopValue() const {
 		return _vertical
@@ -207,6 +207,10 @@ public:
 	[[nodiscard]] int touchPosition() const;
 	bool touchScrollTo(int position);
 	void touchMotion(TouchMotion motion);
+	void showRemainder(float64 remainder);
+	[[nodiscard]] float64 remainder() const {
+		return _remainder;
+	}
 
 	enum class OverscrollType : uchar {
 		None,
@@ -406,6 +410,8 @@ private:
 	Fn<bool()> _overscrollAllowTill;
 	Fn<bool()> _bottomContentRequest;
 	std::optional<QColor> _overscrollBg;
+	Fn<void()> _remainderChanged;
+	float64 _remainder = 0.;
 	Ui::Animations::Simple _overscrollReturnAnimation;
 	rpl::variable<Position> _position;
 	rpl::variable<Movement> _movement;
